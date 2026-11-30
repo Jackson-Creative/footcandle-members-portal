@@ -14,6 +14,10 @@ export interface Member {
   // Eventive with the Aug 2020 batch, so they joined then or earlier.
   joined_on?: string | null
   joined_on_approx?: boolean
+  // Comped (free) membership: membership_type 'Comp' (supabase/comp-members.sql).
+  // comp_until blank = open-ended; comp_reason e.g. Founders, Board.
+  comp_until?: string | null
+  comp_reason?: string | null
   updated_at: string
 }
 

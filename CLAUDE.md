@@ -69,6 +69,7 @@ src/
     stripe.ts          lazy Stripe client + TIERS (regular $50, student $25; Founders are comp)
     renewToken.ts      HMAC-signed member tokens for passwordless /renew?t= links
     benefits.ts        single source of truth for membership benefits copy
+    comp.ts            comped (free) members: isComp(), daily end-date notice + expiry
     invite.ts          new-member invitation funnel: editable templates (email_templates),
                        signed /newmember?invite= links, live dues/screenings blocks, 10-day follow-ups
   types/index.ts       Member, CommunityEvent, Event, CheckIn, Announcement
@@ -130,7 +131,7 @@ the soonest non-OBSCURA film that plays on 2+ days.
 
 | Route | Schedule (UTC) | Notes |
 |---|---|---|
-| `/api/cron/renewal-reminders` | `0 14 * * *` daily | 30- and 7-day reminders; skips live Stripe auto-renew subscribers. Also sends the 10-day invitation follow-ups (`sendInviteFollowups`) |
+| `/api/cron/renewal-reminders` | `0 14 * * *` daily | 30- and 7-day reminders; skips live Stripe auto-renew subscribers. Also sends the 10-day invitation follow-ups (`sendInviteFollowups`) and runs comp maintenance (`runCompMaintenance`: 7-day staff notice, expire past `comp_until`) |
 | `/api/cron/digest` | `0 14 * * 2` Tuesdays | sends only on the first Tuesday of the month; `?force=1` to test |
 
 Both require `Authorization: Bearer $CRON_SECRET` (Vercel Cron sends it automatically).
@@ -156,6 +157,12 @@ backfilled from the creation time in each Eventive ObjectId (members in the Jul 
 move into Eventive are flagged approx → shown as "Aug 2020 or earlier"), else first payment.
 New rows default to today (Eastern); a before-insert trigger sets it from `eventive_id` for
 Eventive-synced members. Admin edits clear the approx flag.
+
+**Comped (free) members** (`supabase/comp-members.sql`): `membership_type = 'Comp'`, status active,
+no `renewal_date`, no auto-renew, never sent renewal reminders; optional `comp_until` (blank =
+open-ended) and `comp_reason`. The `/api/members` write path enforces this; a comp who pays via
+Stripe becomes that paying tier (webhook). A DB trigger (`members_keep_comp`) stops an Eventive
+re-import ("Bucket - …" type / null status) from un-comping someone.
 
 ## Environment variables
 

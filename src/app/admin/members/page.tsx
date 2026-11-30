@@ -9,6 +9,9 @@ import { ArrowLeft, Search, Plus, RefreshCw, Trash2, Save, X, CalendarCheck, His
 type Editable = Partial<Member>
 
 const STATUSES = ['active', 'expired', 'canceled'] as const
+// 'Comp' = complimentary (free): active, no dues, no renewal date or reminders.
+const TYPES = ['Membership', 'Regular', 'Student', 'Comp'] as const
+const isComp = (m: { membership_type?: string | null }) => (m.membership_type || '') === 'Comp'
 
 function ymd(d: Date) {
   return d.toISOString().slice(0, 10)
@@ -136,6 +139,15 @@ export default function MembersManager() {
   // The Joined column appears once supabase/member-join-dates.sql has been run.
   const hasJoinDates = members.some((m) => 'joined_on' in m)
   const editing = editId ? members.find((m) => m.id === editId) : undefined
+  // Comp option appears once supabase/comp-members.sql has been run.
+  const hasComp = members.some((m) => 'comp_until' in m)
+
+  // Switching type: Comp → active, no dues/auto-renew (the comp fields show);
+  // Comp → paying → give them a renewal date a year out to start from.
+  function setType(t: string) {
+    if (t === 'Comp') setForm({ ...form, membership_type: t, status: 'active', autorenew: false, comp_until: form.comp_until ?? '', comp_reason: form.comp_reason ?? '' })
+    else setForm({ ...form, membership_type: t, renewal_date: form.renewal_date || plusOneYear(null) })
+  }
 
   const counts = useMemo(() => {
     const c = { active: 0, expired: 0, canceled: 0, other: 0 }
@@ -163,6 +175,7 @@ export default function MembersManager() {
       // "Aug 2020 or earlier" members start blank, so saving other changes
       // keeps that flag; typing a date replaces it.
       ...('joined_on' in m ? { joined_on: m.joined_on && !m.joined_on_approx ? m.joined_on.slice(0, 10) : '' } : {}),
+      ...('comp_until' in m ? { comp_until: m.comp_until ? m.comp_until.slice(0, 10) : '', comp_reason: m.comp_reason || '' } : {}),
     })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -272,7 +285,10 @@ export default function MembersManager() {
                 <input style={s.input} value={form.email ?? ''} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </Field>
               <Field label="Membership type">
-                <input style={s.input} value={form.membership_type ?? ''} onChange={(e) => setForm({ ...form, membership_type: e.target.value })} />
+                <select style={s.input} value={form.membership_type ?? ''} onChange={(e) => setType(e.target.value)}>
+                  {TYPES.filter((t) => t !== 'Comp' || hasComp).map((t) => <option key={t} value={t}>{t === 'Comp' ? 'Comp (free — no dues)' : t}</option>)}
+                  {form.membership_type && !(TYPES as readonly string[]).includes(form.membership_type) && <option value={form.membership_type}>{form.membership_type}</option>}
+                </select>
               </Field>
               <Field label="Status">
                 <select style={s.input} value={form.status ?? ''} onChange={(e) => setForm({ ...form, status: e.target.value as any })}>
@@ -286,18 +302,32 @@ export default function MembersManager() {
                   <span style={{ display: 'block', marginTop: 4, fontSize: 12, color: '#6b7280' }}>{adding ? 'Leave blank for today' : editing?.joined_on_approx ? 'Currently “Aug 2020 or earlier” — enter a date if you know it' : ''}</span>
                 </Field>
               )}
-              <Field label="Renewal date">
-                <input type="date" style={s.input} value={(form.renewal_date as string) ?? ''} onChange={(e) => setForm({ ...form, renewal_date: e.target.value })} />
-              </Field>
+              {isComp(form) ? (
+                <>
+                  <Field label="Comp through (optional)">
+                    <input type="date" style={s.input} value={(form.comp_until as string) ?? ''} onChange={(e) => setForm({ ...form, comp_until: e.target.value })} />
+                    <span style={{ display: 'block', marginTop: 4, fontSize: 12, color: '#6b7280' }}>Leave blank for no end date</span>
+                  </Field>
+                  <Field label="Comp reason (optional)">
+                    <input style={s.input} placeholder="e.g. Founders, Board, Volunteer" value={(form.comp_reason as string) ?? ''} onChange={(e) => setForm({ ...form, comp_reason: e.target.value })} />
+                  </Field>
+                </>
+              ) : (
+                <Field label="Renewal date">
+                  <input type="date" style={s.input} value={(form.renewal_date as string) ?? ''} onChange={(e) => setForm({ ...form, renewal_date: e.target.value })} />
+                </Field>
+              )}
               <Field label="Expired date">
                 <input type="date" style={s.input} value={(form.expired_date as string) ?? ''} onChange={(e) => setForm({ ...form, expired_date: e.target.value })} />
               </Field>
-              <Field label="Auto-renew">
-                <label style={s.checkboxRow}>
-                  <input type="checkbox" checked={!!form.autorenew} onChange={(e) => setForm({ ...form, autorenew: e.target.checked })} />
-                  <span style={{ fontSize: 14 }}>On autopay</span>
-                </label>
-              </Field>
+              {!isComp(form) && (
+                <Field label="Auto-renew">
+                  <label style={s.checkboxRow}>
+                    <input type="checkbox" checked={!!form.autorenew} onChange={(e) => setForm({ ...form, autorenew: e.target.checked })} />
+                    <span style={{ fontSize: 14 }}>On autopay</span>
+                  </label>
+                </Field>
+              )}
             </div>
             <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
               <button onClick={saveForm} disabled={busy} style={{ ...s.primaryBtn, opacity: busy ? 0.6 : 1 }}>
@@ -355,12 +385,14 @@ export default function MembersManager() {
                   <td style={{ ...s.td, color: '#6b7280' }}>{m.membership_type || '—'}</td>
                   <td style={s.td}><StatusBadge status={m.status} /></td>
                   {hasJoinDates && <td style={{ ...s.td, color: m.joined_on_approx ? '#6b7280' : undefined, whiteSpace: 'nowrap' }} title={m.joined_on_approx ? 'Moved into Eventive with the Aug 2020 member batch — joined then or earlier' : undefined}>{fmtJoined(m)}</td>}
-                  <td style={s.td}>{fmtDate(m.renewal_date)}</td>
+                  <td style={s.td}>{isComp(m) ? <span style={s.compTag} title={m.comp_reason || undefined}>Comp{m.comp_until ? ` · to ${fmtDate(m.comp_until)}` : ''}</span> : fmtDate(m.renewal_date)}</td>
                   <td style={s.td}>{m.autorenew ? '✓' : ''}</td>
                   <td style={{ ...s.td, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <button onClick={() => markRenewed(m)} disabled={busy} style={s.renewBtn} title="Mark paid in person — renew 1 year">
-                      <CalendarCheck size={14} /> Renew
-                    </button>
+                    {!isComp(m) && (
+                      <button onClick={() => markRenewed(m)} disabled={busy} style={s.renewBtn} title="Mark paid in person — renew 1 year">
+                        <CalendarCheck size={14} /> Renew
+                      </button>
+                    )}
                     <Link href={`/admin/members/${m.id}`} style={s.linkBtn} title="Payments & email history">History</Link>
                     <button onClick={() => startEdit(m)} style={s.linkBtn}>Edit</button>
                     <button onClick={() => removeMember(m)} style={s.trashBtn} title="Delete"><Trash2 size={14} /></button>
@@ -398,6 +430,7 @@ function StatusBadge({ status }: { status: string | null }) {
 }
 
 const s: Record<string, React.CSSProperties> = {
+  compTag: { display: 'inline-block', background: '#ede9fe', color: '#5b21b6', fontSize: 12, fontWeight: 700, borderRadius: 999, padding: '2px 9px', whiteSpace: 'nowrap' },
   container: { minHeight: '100vh', background: '#f9fafb' },
   header: { background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', color: 'white', padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   backLink: { display: 'flex', alignItems: 'center', gap: 8, color: 'white', textDecoration: 'none', cursor: 'pointer' },

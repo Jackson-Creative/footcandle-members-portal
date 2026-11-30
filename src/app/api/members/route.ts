@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL, SUPABASE_ANON } from '@/lib/supabaseConfig'
 import { isAdmin } from '@/lib/admin'
+import { COMP_TYPE } from '@/lib/comp'
 
 const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY
 
@@ -19,6 +20,7 @@ const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY
 const EDITABLE = [
   'full_name', 'first_name', 'last_name', 'email',
   'status', 'renewal_date', 'expired_date', 'autorenew', 'membership_type', 'joined_on',
+  'comp_until', 'comp_reason',
 ] as const
 
 function admin() {
@@ -49,6 +51,16 @@ function clean(input: Record<string, any>) {
   if ('joined_on' in out) {
     if (!out.joined_on) delete out.joined_on
     else out.joined_on_approx = false
+  }
+  // Comps pay nothing: no renewal date, no auto-renew. Leaving Comp clears the
+  // comp fields (a paying member gets a renewal date from the form instead).
+  if (out.membership_type === COMP_TYPE) {
+    out.renewal_date = null
+    out.autorenew = false
+    if (!out.status) out.status = 'active'
+  } else if ('membership_type' in out) {
+    out.comp_until = null
+    out.comp_reason = null
   }
   return out
 }
