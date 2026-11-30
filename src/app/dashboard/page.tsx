@@ -20,6 +20,7 @@ interface Member {
   autorenew: boolean
   membership_type: string
   stripe_customer_id?: string | null
+  comp_until?: string | null
 }
 
 interface ScreeningDate {
@@ -217,12 +218,16 @@ export default function Dashboard() {
     )
   }
 
+  // Comped (free) members have no dues and usually no renewal date; they're
+  // expired only once an admin (or the comp's end date) marks them so.
+  const isComp = member.membership_type === 'Comp'
+  const compUntil = member.comp_until ? new Date(member.comp_until + 'T00:00:00') : null
   const renewalDate = new Date(member.renewal_date)
   const today = new Date()
   const daysUntilRenewal = Math.ceil(
     (renewalDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
   )
-  const isExpired = daysUntilRenewal < 0
+  const isExpired = isComp ? member.status === 'expired' : daysUntilRenewal < 0
 
   // Show films that still have an upcoming date; each rolls off once its last
   // screening passes. Sort films by their soonest upcoming date.
@@ -288,11 +293,20 @@ export default function Dashboard() {
             >
               {isExpired ? 'Expired' : 'Active'}
             </span>
-            <p className="text-gray-700 mt-3">
-              {isExpired ? 'Expired ' : 'Renews '}
-              {renewalDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
-            </p>
-            {!isExpired && daysUntilRenewal <= 30 && (
+            {isComp && !isExpired ? (
+              <>
+                <p className="text-gray-700 mt-3 font-medium">Complimentary membership</p>
+                <p className="text-sm text-gray-600 mt-1">
+                  No dues required{compUntil ? ` · through ${compUntil.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}` : ''}
+                </p>
+              </>
+            ) : (
+              <p className="text-gray-700 mt-3">
+                {isExpired ? 'Expired ' : 'Renews '}
+                {(isComp && compUntil ? compUntil : renewalDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+              </p>
+            )}
+            {!isComp && !isExpired && daysUntilRenewal <= 30 && (
               <p className="text-sm text-orange-600 font-medium mt-1">Renews in {daysUntilRenewal} days</p>
             )}
             {member.autorenew && (
@@ -312,16 +326,23 @@ export default function Dashboard() {
             )}
           </div>
 
-          {/* Renew Membership */}
-          <div className="bg-white rounded-lg shadow p-6 flex flex-col items-center justify-center text-center">
-            <h2 className="text-lg font-semibold mb-4">Renew Membership</h2>
-            <button
-              onClick={handleRenewal}
-              className="bg-brand text-white text-lg font-bold px-8 py-4 rounded-xl hover:bg-brand-dark transition"
-            >
-              Renew Now →
-            </button>
-          </div>
+          {/* Renew Membership (comped members have nothing to pay) */}
+          {isComp && !isExpired ? (
+            <div className="bg-white rounded-lg shadow p-6 flex flex-col items-center justify-center text-center">
+              <h2 className="text-lg font-semibold mb-2">You&apos;re our guest</h2>
+              <p className="text-gray-600">Your membership is complimentary — there&apos;s nothing to renew or pay. Enjoy the screenings!</p>
+            </div>
+          ) : (
+            <div className="bg-white rounded-lg shadow p-6 flex flex-col items-center justify-center text-center">
+              <h2 className="text-lg font-semibold mb-4">Renew Membership</h2>
+              <button
+                onClick={handleRenewal}
+                className="bg-brand text-white text-lg font-bold px-8 py-4 rounded-xl hover:bg-brand-dark transition"
+              >
+                Renew Now →
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Film Screenings Section — poster left, dates right; chronological */}

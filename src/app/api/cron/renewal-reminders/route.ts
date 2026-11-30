@@ -2,11 +2,14 @@
 // Scheduled: renewal reminders at 30 and 7 days before renewal_date.
 // Run daily by Vercel Cron. Protected by CRON_SECRET.
 // Also sends the 10-day follow-up to invited prospects who haven't joined
-// (lib/invite), so that needs no cron of its own.
+// (lib/invite), so that needs no cron of its own. Comp (free) members never get
+// reminders; this job also gives staff notice of ending comps and expires them
+// once their end date passes (lib/comp).
 // ════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from 'next/server'
 import { admin, queueEmail, sendQueued } from '@/lib/email'
 import { sendInviteFollowups } from '@/lib/invite'
+import { COMP_TYPE, runCompMaintenance } from '@/lib/comp'
 
 function authorized(req: NextRequest) {
   const secret = process.env.CRON_SECRET
@@ -33,12 +36,12 @@ export async function GET(req: NextRequest) {
       // card yet) — still gets reminded.
       const { data } = await admin()
         .from('members')
-        .select('email,renewal_date')
+        .select('email,renewal_date,membership_type')
         .eq('status', 'active')
         .eq('renewal_date', dateStr)
         .not('email', 'is', null)
         .or('autorenew.eq.false,stripe_subscription_id.is.null')
-      const emails = Array.from(new Set((data || []).map((m: any) => (m.email || '').trim().toLowerCase()).filter((e: string) => e.includes('@'))))
+      const emails = Array.from(new Set((data || []).filter((m: any) => m.membership_type !== COMP_TYPE).map((m: any) => (m.email || '').trim().toLowerCase()).filter((e: string) => e.includes('@'))))
       if (!emails.length) { results.push({ days, count: 0 }); continue }
 
       // Personalized per recipient by the send engine ({{…}} merge fields),
@@ -63,7 +66,9 @@ export async function GET(req: NextRequest) {
     // Invitation follow-ups — isolated so a problem here never blocks reminders.
     let followups: any
     try { followups = await sendInviteFollowups() } catch (e) { followups = { error: e instanceof Error ? e.message : 'failed' } }
-    return NextResponse.json({ ok: true, results, followups })
+    let comps: any
+    try { comps = await runCompMaintenance() } catch (e) { comps = { error: e instanceof Error ? e.message : 'failed' } }
+    return NextResponse.json({ ok: true, results, followups, comps })
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : 'failed', results }, { status: 500 })
   }

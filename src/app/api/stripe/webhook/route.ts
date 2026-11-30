@@ -51,6 +51,8 @@ async function activateOne(p: Person, householdId: string | null, isSub: boolean
       status: 'active', renewal_date: renewal, expired_date: null, autorenew: isSub,
       stripe_customer_id: customer || member.stripe_customer_id, stripe_subscription_id: subscription || member.stripe_subscription_id,
       household_id: householdId || member.household_id || null, updated_at: new Date().toISOString(),
+      // A comped member who pays becomes a paying member of that tier.
+      ...(member.membership_type === 'Comp' ? { membership_type: tierType, comp_until: null, comp_reason: null } : {}),
     }).eq('id', member.id)
   } else if (mail) {
     const { data: created } = await db.from('members').insert({
