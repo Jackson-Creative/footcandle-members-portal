@@ -51,6 +51,7 @@ export default function MembershipInquiriesAdmin() {
   const [draft, setDraft] = useState<{ subject: string; body: string }>({ subject: '', body: '' })
   const [testEmail, setTestEmail] = useState('')
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null)
+  const [note, setNote] = useState('') // one-time note for the next invitations sent
 
   useEffect(() => {
     ;(async () => {
@@ -121,14 +122,15 @@ export default function MembershipInquiriesAdmin() {
 
   async function invite(ids: string[], label: string) {
     if (!ids.length) return
-    if (!confirm(`Send the membership invitation to ${label}?`)) return
+    if (!confirm(`Send the membership invitation to ${label}?${note.trim() ? '\n\nIt will include your one-time note.' : ''}`)) return
     setBusy(true); setMsg(null)
     try {
-      const r = await post({ action: 'send', ids })
+      const r = await post({ action: 'send', ids, note })
       const parts = [`✓ Invitation sent to ${r.sent} ${r.sent === 1 ? 'person' : 'people'}.`]
       if (r.alreadyMembers) parts.push(`${r.alreadyMembers} already ${r.alreadyMembers === 1 ? 'is a member' : 'are members'} (marked Joined, not emailed).`)
       if (r.failed?.length) parts.push(`Failed: ${r.failed.join('; ')}`)
       setMsg({ text: parts.join(' '), ok: !r.failed?.length })
+      if (r.sent) setNote('') // the note was for this batch only
       await load()
     } catch (e) {
       setMsg({ text: e instanceof Error ? e.message : 'Send failed', ok: false })
@@ -152,6 +154,20 @@ export default function MembershipInquiriesAdmin() {
       await load()
     } catch (e) {
       setMsg({ text: e instanceof Error ? e.message : 'Import failed', ok: false })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function previewWithNote() {
+    if (!templates) return
+    setBusy(true); setMsg(null)
+    try {
+      const t = templates.membership_invite
+      const r = await post({ action: 'preview', key: 'membership_invite', subject: t.subject, body: t.body, note })
+      setPreview({ subject: r.subject, html: r.html })
+    } catch (e) {
+      setMsg({ text: e instanceof Error ? e.message : 'Preview failed', ok: false })
     } finally {
       setBusy(false)
     }
@@ -203,6 +219,14 @@ export default function MembershipInquiriesAdmin() {
         </p>
         {setupNeeded && <div style={s.error}>{setupNeeded}</div>}
         {msg && <div style={msg.ok ? s.success : s.error}>{msg.text}</div>}
+
+        {/* ONE-TIME NOTE */}
+        <section style={{ ...s.panel, marginTop: 0, marginBottom: 20 }}>
+          <h2 style={{ ...s.panelTitle, fontSize: 15 }}>One-time note (optional)</h2>
+          <p style={{ ...s.panelHelp, marginBottom: 8 }}>Added as its own paragraph right after “Hi [name],” in the invitations you send next — e.g. an apology to people who’ve waited a long time. It isn’t saved to the standard text, isn’t repeated in the follow-up, and clears after sending.</p>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} style={s.textarea} placeholder="Leave blank to send the standard invitation." />
+          {note.trim() && <button style={{ ...s.ghostBtn, marginTop: 8 }} disabled={busy} onClick={previewWithNote}><Eye size={14} /> Preview invitation with this note</button>}
+        </section>
 
         {/* NEW */}
         <div style={s.groupHead}>

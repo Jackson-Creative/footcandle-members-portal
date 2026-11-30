@@ -176,7 +176,18 @@ function joinButtonHtml(url: string) {
 
 // Render a template for one prospect. Returns the inner HTML (wrap with
 // renderEmail to preview), the full branded HTML, and a plain-text version.
-export async function renderInvite(t: Template, p: { name: string; joinUrl: string }) {
+// A one-time note (e.g. an apology to a batch of long-waiting prospects) goes
+// in as its own paragraph right after the greeting — the first paragraph of the
+// text — so it works with any saved invitation wording.
+function withNote(body: string, note?: string) {
+  const n = (note || '').trim()
+  if (!n) return body
+  const i = body.indexOf('\n\n')
+  return i < 0 ? `${n}\n\n${body}` : `${body.slice(0, i)}\n\n${n}${body.slice(i)}`
+}
+
+export async function renderInvite(t: Template, p: { name: string; joinUrl: string; note?: string }) {
+  t = { ...t, body: withNote(t.body, p.note) }
   const films = await upcomingFilms()
   const standard = nextStandard(films)
   const others = films.filter((f) => f !== standard).slice(0, 3)
@@ -202,9 +213,9 @@ export async function renderInvite(t: Template, p: { name: string; joinUrl: stri
 // Send one template to one prospect through the normal queue (so it shows in
 // the Email Queue and the person's email history). The body is fully
 // personalized before queueing, so the send engine has nothing left to merge.
-export async function sendInviteEmail(key: TemplateKey, p: Prospect) {
+export async function sendInviteEmail(key: TemplateKey, p: Prospect, note?: string) {
   const t = await getTemplate(key)
-  const r = await renderInvite(t, { name: p.name, joinUrl: joinUrl(p.id) })
+  const r = await renderInvite(t, { name: p.name, joinUrl: joinUrl(p.id), note })
   const id = await queueEmail({ email_type: key, recipient_email: p.email, subject: r.subject, body: r.text, html_body: r.inner, metadata: { auto: true, inquiry_id: p.id } })
   await sendQueued(id)
 }

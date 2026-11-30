@@ -107,7 +107,8 @@ Prospect → `membership_inquiries` (website form via `/api/membership-interest`
 `company` spam trap; or pasted list) → admin reviews and sends the invitation (Membership
 Inquiries page → `/api/admin/membership-invites`) → personal `/newmember?invite=<token>` link
 pre-fills the form (`/api/invite-context`) → checkout carries `inquiry_id` → webhook marks the
-inquiry `joined_at`. Prospects who haven't joined get one follow-up after 10 days. The
+inquiry `joined_at`. Prospects who haven't joined get one follow-up after 10 days. A batch of
+invitations can carry a one-time note (inserted after the greeting; not saved, not in follow-ups). The
 invitation must contain `{{next_screening}}`: the next *standard monthly* screening, detected as
 the soonest non-OBSCURA film that plays on 2+ days.
 
