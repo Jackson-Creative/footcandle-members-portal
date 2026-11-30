@@ -149,6 +149,12 @@ user to run it (e.g. `supabase/membership-invites.sql`). TODO: commit a full sch
 `members` is shared with the check-in app, which upserts on `full_name` from Eventive
 CSV/sync. Be careful with changes to `members` columns or uniqueness.
 
+`members.joined_on` (+ `joined_on_approx`) is the join date (`supabase/member-join-dates.sql`):
+backfilled from the creation time in each Eventive ObjectId (members in the Jul 31–Aug 2, 2020
+move into Eventive are flagged approx → shown as "Aug 2020 or earlier"), else first payment.
+New rows default to today (Eastern); a before-insert trigger sets it from `eventive_id` for
+Eventive-synced members. Admin edits clear the approx flag.
+
 ## Environment variables
 
 See `.env.local.example`. Set in Vercel → Settings → Environment Variables.

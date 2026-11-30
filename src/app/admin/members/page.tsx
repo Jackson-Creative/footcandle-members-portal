@@ -16,7 +16,12 @@ function ymd(d: Date) {
 function fmtDate(s: string | null) {
   if (!s) return '—'
   const d = new Date(s.length <= 10 ? s + 'T00:00:00Z' : s)
-  return isNaN(d.getTime()) ? '—' : d.toLocaleDateString()
+  return isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-US', { timeZone: 'UTC' })
+}
+// Members moved into Eventive in the Aug 2020 batch joined then or earlier.
+function fmtJoined(m: Member) {
+  if (!m.joined_on) return '—'
+  return m.joined_on_approx ? 'Aug 2020 or earlier' : fmtDate(m.joined_on)
 }
 // Renewal extends from the later of today or the current (unexpired) renewal date.
 function plusOneYear(current: string | null) {
@@ -34,7 +39,7 @@ export default function MembersManager() {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [typeFilter, setTypeFilter] = useState<string>('all')
-  const [sortKey, setSortKey] = useState<'name' | 'email' | 'renewal_date'>('name')
+  const [sortKey, setSortKey] = useState<'name' | 'email' | 'joined_on' | 'renewal_date'>('name')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const [editId, setEditId] = useState<string | null>(null)
   const [form, setForm] = useState<Editable>({})
@@ -110,6 +115,7 @@ export default function MembersManager() {
     const keyOf = (m: Member) => {
       if (sortKey === 'email') return (m.email || '').toLowerCase()
       if (sortKey === 'renewal_date') return (m.renewal_date || '')
+      if (sortKey === 'joined_on') return (m.joined_on || '')
       // name → last name, then first name
       return `${(m.last_name || m.full_name || '').toLowerCase()} ${(m.first_name || '').toLowerCase()}`
     }
@@ -121,11 +127,15 @@ export default function MembersManager() {
     return list
   }, [members, query, statusFilter, typeFilter, sortKey, sortDir])
 
-  function sortBy(key: 'name' | 'email' | 'renewal_date') {
+  function sortBy(key: 'name' | 'email' | 'joined_on' | 'renewal_date') {
     if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
     else { setSortKey(key); setSortDir('asc') }
   }
   const arrow = (key: string) => (sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '')
+
+  // The Joined column appears once supabase/member-join-dates.sql has been run.
+  const hasJoinDates = members.some((m) => 'joined_on' in m)
+  const editing = editId ? members.find((m) => m.id === editId) : undefined
 
   const counts = useMemo(() => {
     const c = { active: 0, expired: 0, canceled: 0, other: 0 }
@@ -149,6 +159,10 @@ export default function MembersManager() {
       renewal_date: m.renewal_date ? m.renewal_date.slice(0, 10) : null,
       expired_date: m.expired_date ? m.expired_date.slice(0, 10) : null,
       autorenew: m.autorenew,
+      // Only once the join-date column exists (supabase/member-join-dates.sql).
+      // "Aug 2020 or earlier" members start blank, so saving other changes
+      // keeps that flag; typing a date replaces it.
+      ...('joined_on' in m ? { joined_on: m.joined_on && !m.joined_on_approx ? m.joined_on.slice(0, 10) : '' } : {}),
     })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -266,6 +280,12 @@ export default function MembersManager() {
                   {STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
                 </select>
               </Field>
+              {hasJoinDates && (
+                <Field label="Join date">
+                  <input type="date" style={s.input} value={(form.joined_on as string) ?? ''} onChange={(e) => setForm({ ...form, joined_on: e.target.value })} />
+                  <span style={{ display: 'block', marginTop: 4, fontSize: 12, color: '#6b7280' }}>{adding ? 'Leave blank for today' : editing?.joined_on_approx ? 'Currently “Aug 2020 or earlier” — enter a date if you know it' : ''}</span>
+                </Field>
+              )}
               <Field label="Renewal date">
                 <input type="date" style={s.input} value={(form.renewal_date as string) ?? ''} onChange={(e) => setForm({ ...form, renewal_date: e.target.value })} />
               </Field>
@@ -321,6 +341,7 @@ export default function MembersManager() {
                 <th style={{ ...s.th, cursor: 'pointer' }} onClick={() => sortBy('email')}>Email{arrow('email')}</th>
                 <th style={s.th}>Type</th>
                 <th style={s.th}>Status</th>
+                {hasJoinDates && <th style={{ ...s.th, cursor: 'pointer' }} onClick={() => sortBy('joined_on')}>Joined{arrow('joined_on')}</th>}
                 <th style={{ ...s.th, cursor: 'pointer' }} onClick={() => sortBy('renewal_date')}>Renewal{arrow('renewal_date')}</th>
                 <th style={s.th}>Auto</th>
                 <th style={{ ...s.th, textAlign: 'right' }}>Actions</th>
@@ -333,6 +354,7 @@ export default function MembersManager() {
                   <td style={{ ...s.td, color: '#6b7280' }}>{m.email || '—'}</td>
                   <td style={{ ...s.td, color: '#6b7280' }}>{m.membership_type || '—'}</td>
                   <td style={s.td}><StatusBadge status={m.status} /></td>
+                  {hasJoinDates && <td style={{ ...s.td, color: m.joined_on_approx ? '#6b7280' : undefined, whiteSpace: 'nowrap' }} title={m.joined_on_approx ? 'Moved into Eventive with the Aug 2020 member batch — joined then or earlier' : undefined}>{fmtJoined(m)}</td>}
                   <td style={s.td}>{fmtDate(m.renewal_date)}</td>
                   <td style={s.td}>{m.autorenew ? '✓' : ''}</td>
                   <td style={{ ...s.td, textAlign: 'right', whiteSpace: 'nowrap' }}>

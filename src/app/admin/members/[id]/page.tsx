@@ -13,7 +13,7 @@ type Payment = {
   method?: string; can_auto_revert: boolean; reverted_on_refund: boolean
 }
 type EmailRow = { id: string; subject: string | null; email_type: string | null; sent_at: string; source: string; email: string }
-type Member = { id: string; full_name: string; email: string | null; status: string | null; membership_type: string | null; renewal_date: string | null; expired_date: string | null; autorenew: boolean }
+type Member = { id: string; full_name: string; email: string | null; status: string | null; membership_type: string | null; renewal_date: string | null; expired_date: string | null; autorenew: boolean; joined_on?: string | null; joined_on_approx?: boolean }
 
 function money(cents: number, cur = 'usd') { return new Intl.NumberFormat('en-US', { style: 'currency', currency: (cur || 'usd').toUpperCase() }).format((cents || 0) / 100) }
 function dt(unixOrIso: number | string) {
@@ -102,6 +102,7 @@ export default function MemberDetail() {
             <Field label="Email" value={member?.email || '—'} />
             <Field label="Status" value={member?.status || '—'} />
             <Field label="Type" value={member?.membership_type || '—'} />
+            {member && 'joined_on' in member && <Field label="Member since" value={member.joined_on_approx ? 'Aug 2020 or earlier' : fmtDate(member.joined_on || null)} />}
             <Field label="Renews / expires" value={fmtDate(member?.renewal_date || null)} />
             <Field label="Auto-renew" value={member?.autorenew ? 'On' : 'Off'} />
           </div>
