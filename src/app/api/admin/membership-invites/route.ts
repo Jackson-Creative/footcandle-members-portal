@@ -1,7 +1,8 @@
 // ════════════════════════════════════════════════════════════════════
 // Admin-only: the new-member invitation funnel (Membership Inquiries page).
 //   GET                         → the editable invitation + follow-up text
-//   POST {action:'send', ids}   → send the invitation to those prospects
+//   POST {action:'send', ids[, note]} → send the invitation to those prospects,
+//                                  optionally with a one-time note after the greeting
 //   POST {action:'import', rows:[{name,email}]} → add a pasted list of
 //                                  prospects (skips current members/dupes)
 //   POST {action:'preview'|'test', key, subject, body[, email]} → render the
@@ -60,6 +61,8 @@ export async function POST(req: NextRequest) {
   if (!user) return bad('Not authorized', 403)
   const body = await req.json().catch(() => ({}))
   const action = body.action as string
+  // Optional one-time note for this batch of invitations (plain text).
+  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 3000) : ''
   const key = body.key as TemplateKey
 
   try {
@@ -80,7 +83,7 @@ export async function POST(req: NextRequest) {
           continue
         }
         try {
-          await sendInviteEmail('membership_invite', p)
+          await sendInviteEmail('membership_invite', p, note)
           // A (re)invitation restarts the follow-up clock.
           await admin().from('membership_inquiries').update({ invited_at: new Date().toISOString(), followup_sent_at: null }).eq('id', p.id)
           sent++
@@ -120,7 +123,7 @@ export async function POST(req: NextRequest) {
       const subject = String(body.subject ?? '').trim() || DEFAULT_TEMPLATES[key].subject
       const text = String(body.body ?? '').trim() ? String(body.body) : DEFAULT_TEMPLATES[key].body
       // Sample person; the join link goes to the plain sign-up page.
-      const r = await renderInvite({ subject, body: text }, { name: 'Jane Smith', joinUrl: `${SITE_URL}/newmember` })
+      const r = await renderInvite({ subject, body: text }, { name: 'Jane Smith', joinUrl: `${SITE_URL}/newmember`, note: key === 'membership_invite' ? note : undefined })
       if (action === 'preview') return NextResponse.json({ subject: r.subject, html: r.html })
       const to = String(body.email || user.email || '').trim().toLowerCase()
       if (!to.includes('@')) return bad('Enter a valid test email.')
