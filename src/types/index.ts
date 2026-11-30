@@ -10,6 +10,10 @@ export interface Member {
   expired_date: string | null
   autorenew: boolean
   membership_type: string | null
+  // Join date (supabase/member-join-dates.sql). joined_on_approx: moved into
+  // Eventive with the Aug 2020 batch, so they joined then or earlier.
+  joined_on?: string | null
+  joined_on_approx?: boolean
   updated_at: string
 }
 

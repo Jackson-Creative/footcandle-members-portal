@@ -18,7 +18,7 @@ const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY
 // Fields an admin may set. Anything else in the payload is ignored.
 const EDITABLE = [
   'full_name', 'first_name', 'last_name', 'email',
-  'status', 'renewal_date', 'expired_date', 'autorenew', 'membership_type',
+  'status', 'renewal_date', 'expired_date', 'autorenew', 'membership_type', 'joined_on',
 ] as const
 
 function admin() {
@@ -44,6 +44,12 @@ async function requireAdmin(req: NextRequest) {
 function clean(input: Record<string, any>) {
   const out: Record<string, any> = {}
   for (const k of EDITABLE) if (k in input) out[k] = input[k] === '' ? null : input[k]
+  // Join date is never blanked (a new member falls back to today via the DB
+  // default); an admin-entered date is exact, so it clears the "or earlier" flag.
+  if ('joined_on' in out) {
+    if (!out.joined_on) delete out.joined_on
+    else out.joined_on_approx = false
+  }
   return out
 }
 
