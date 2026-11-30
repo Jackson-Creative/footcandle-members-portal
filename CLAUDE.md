@@ -94,8 +94,10 @@ src/
 - **Email.** Queue rows in `email_queue` (drafts are editable; sent rows are locked),
   then send via `sendQueued()`. Audiences (`recipient_filter`): `all_members`,
   `all_active`, `all_expired`, `expired_12mo`, `expired_12mo_not_recent`,
-  `expired_last_30`, or explicit `recipient_email` list. Recipients de-duped by email
-  (households share an address). Merge fields like `{{first_name}}`, `{{expired_date}}`,
+  `expired_last_30`, or explicit `recipient_email` list. Recipients are grouped by email
+  (households share an address): the record with the latest membership date is primary (renew
+  link, dates) and the greeting names everyone on that address with the primary's status
+  ("Dear Nancy and Robert") — see `groupByAddress` in `lib/email.ts` Merge fields like `{{first_name}}`, `{{expired_date}}`,
   `{{renew_button}}`. Every send writes `email_log` rows per recipient.
 
 ## New-member funnel

@@ -115,15 +115,45 @@ export async function resolveRecipients(row: any): Promise<MemberCtx[]> {
     const { data } = await q
     rows = data || []
   }
-  // De-dupe by email (households share one address) — keep the first.
-  const seen = new Set<string>()
-  const out: MemberCtx[] = []
+  return groupByAddress(rows)
+}
+
+// "Nancy", "Nancy and Robert", "Ann, Bob and Cy"
+function joinNames(names: string[]) {
+  return names.length <= 1 ? (names[0] || '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+// One recipient per email address. Households (and old duplicate records)
+// often share an address, so instead of taking whichever record comes back
+// first: the PRIMARY record is the one with the most recent membership date
+// (its id drives the renewal link, its dates fill {{expired_date}} etc.), and
+// the greeting names everyone on that address whose status matches the
+// primary — "Dear Nancy and Robert" for a lapsed couple, but not a stale
+// expired duplicate of someone who has since renewed.
+function groupByAddress(rows: any[]): MemberCtx[] {
+  const groups = new Map<string, any[]>()
   for (const m of rows) {
     const e = (m.email || '').trim().toLowerCase()
-    if (!e || !e.includes('@') || seen.has(e)) continue
-    seen.add(e)
-    out.push({ id: m.id, email: e, full_name: m.full_name, first_name: m.first_name, renewal_date: m.renewal_date, expired_date: m.expired_date, autorenew: m.autorenew })
+    if (!e || !e.includes('@')) continue
+    groups.set(e, [...(groups.get(e) || []), m])
   }
+  const latest = (m: any) => String(m.expired_date || m.renewal_date || '').slice(0, 10)
+  const out: MemberCtx[] = []
+  groups.forEach((list, email) => {
+    const primary = [...list].sort((a, b) => latest(b).localeCompare(latest(a)))[0]
+    const people = list.filter((m) => m.id && (m.status ?? null) === (primary.status ?? null))
+    const firsts: string[] = [], fulls: string[] = []
+    for (const m of people.length ? people : [primary]) {
+      const full = String(m.full_name || '').trim()
+      const first = String(m.first_name || full.split(/\s+/)[0] || '').trim()
+      if (first && !firsts.some((f) => f.toLowerCase() === first.toLowerCase())) { firsts.push(first); if (full) fulls.push(full) }
+    }
+    out.push({
+      id: primary.id, email, autorenew: primary.autorenew,
+      renewal_date: primary.renewal_date, expired_date: primary.expired_date,
+      first_name: joinNames(firsts) || primary.first_name, full_name: joinNames(fulls) || primary.full_name,
+    })
+  })
   return out
 }
 
