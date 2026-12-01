@@ -77,6 +77,14 @@ src/
 
 ## Key patterns (follow these)
 
+- **Access rules (RLS) — `supabase/security-rls.sql`.** The anon key is public, so RLS is the real
+  protection. Not signed in: published `film_screenings` / `screening_dates` / `community_events`
+  only. Signed-in member: also own `members` rows (by login email) + own `checkins`, `events`,
+  published `admin_notes`. Staff listed in `app_staff` (`admin` / `door`): what the admin pages and
+  check-in iPads do directly (`is_admin()` / `is_staff()`). Everything else (`email_log`,
+  `membership_payments`, `membership_inquiries`, `email_templates`, `stripe_events`) is server-only.
+  Poster uploads: admins only. **Server routes that read member data must use `admin()`** (service
+  role), never the anon client. New admins must be added to BOTH `NEXT_PUBLIC_ADMIN_EMAILS` and `app_staff`.
 - **Reads vs writes.** Browser code reads with the anon key (RLS read policies).
   All writes to member/PII/admin data go through `src/app/api/*` routes using the
   **service-role** key (`SUPABASE_SERVICE_ROLE_KEY`, server-only).
@@ -192,6 +200,6 @@ Never commit real secret values. The Supabase publishable key in source is inten
 
 ## Known gaps / TODO
 
-- No schema/RLS in version control (see above).
+- No full schema dump in version control (RLS is in `supabase/security-rls.sql`).
 - No automated tests or ESLint config.
 - `src/types/index.ts` is partial (no types for screenings, email queue, payments).

@@ -27,7 +27,8 @@ function lineItem(tierKey: string, mode: string) {
   return { price_data, quantity: 1 }
 }
 async function memberIdForEmail(email: string) {
-  const { data } = await createClient(SUPABASE_URL, SUPABASE_ANON).from('members').select('id').eq('email', email).order('renewal_date', { ascending: false }).limit(1).maybeSingle()
+  // Server key: member records aren't readable with the public key (supabase/security-rls.sql).
+  const { data } = await admin().from('members').select('id').eq('email', email).order('renewal_date', { ascending: false }).limit(1).maybeSingle()
   return data?.id || ''
 }
 

@@ -4,9 +4,8 @@
 // creates the member record(s) on payment. Requires STRIPE_SECRET_KEY.
 // ════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
 import { getStripe, TIERS } from '@/lib/stripe'
-import { SUPABASE_URL, SUPABASE_ANON } from '@/lib/supabaseConfig'
+import { admin } from '@/lib/email'
 import { inquiryIdFromToken } from '@/lib/invite'
 
 export const runtime = 'nodejs'
@@ -19,7 +18,8 @@ function lineItem(tierKey: string, mode: string) {
   return { price_data, quantity: 1 }
 }
 async function memberIdForEmail(email: string) {
-  const { data } = await createClient(SUPABASE_URL, SUPABASE_ANON).from('members').select('id').eq('email', email).limit(1).maybeSingle()
+  // Server key: member records aren't readable with the public key (supabase/security-rls.sql).
+  const { data } = await admin().from('members').select('id').eq('email', email).limit(1).maybeSingle()
   return data?.id || ''
 }
 
