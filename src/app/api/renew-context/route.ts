@@ -11,7 +11,10 @@ export async function GET(req: NextRequest) {
   const t = new URL(req.url).searchParams.get('t')
   const id = verifyToken(t)
   if (!id) return NextResponse.json({ error: 'This renewal link is invalid or expired.' }, { status: 401 })
-  const { data } = await admin().from('members').select('email,full_name,membership_type,renewal_date,status').eq('id', id).maybeSingle()
+  const { data } = await admin().from('members').select('*').eq('id', id).maybeSingle()
   if (!data?.email) return NextResponse.json({ error: 'We could not find that membership.' }, { status: 404 })
-  return NextResponse.json({ email: data.email, member: data })
+  // Only what the renewal page shows (select('*') just tolerates columns that
+  // may not exist yet, e.g. dues_pending before its SQL has run).
+  const { full_name, email, membership_type, renewal_date, status, dues_pending } = data as any
+  return NextResponse.json({ email, member: { full_name, email, membership_type, renewal_date, status, dues_pending: !!dues_pending } })
 }

@@ -50,6 +50,7 @@ export default function MembersManager() {
   const [form, setForm] = useState<Editable>({})
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [notifyDues, setNotifyDues] = useState(true) // email payment instructions when adding a dues-pending member
 
   useEffect(() => {
     ;(async () => {
@@ -109,7 +110,8 @@ export default function MembersManager() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     const list = members.filter((m) => {
-      if (statusFilter !== 'all' && (m.status || '') !== statusFilter) return false
+      if (statusFilter === 'dues_pending') { if (!m.dues_pending) return false }
+      else if (statusFilter !== 'all' && (m.status || '') !== statusFilter) return false
       if (typeFilter !== 'all' && (m.membership_type || '') !== typeFilter) return false
       if (!q) return true
       return (
@@ -143,6 +145,8 @@ export default function MembersManager() {
   const editing = editId ? members.find((m) => m.id === editId) : undefined
   // Comp option appears once supabase/comp-members.sql has been run.
   const hasComp = members.some((m) => 'comp_until' in m)
+  // "Dues pending" appears once supabase/dues-pending.sql has been run.
+  const hasDues = members.some((m) => 'dues_pending' in m)
 
   // Switching type: Comp → active, no dues/auto-renew (the comp fields show);
   // Comp → paying → give them a renewal date a year out to start from.
@@ -178,6 +182,7 @@ export default function MembersManager() {
       // keeps that flag; typing a date replaces it.
       ...('joined_on' in m ? { joined_on: m.joined_on && !m.joined_on_approx ? m.joined_on.slice(0, 10) : '' } : {}),
       ...('comp_until' in m ? { comp_until: m.comp_until ? m.comp_until.slice(0, 10) : '', comp_reason: m.comp_reason || '' } : {}),
+      ...('dues_pending' in m ? { dues_pending: !!m.dues_pending } : {}),
     })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -185,6 +190,7 @@ export default function MembersManager() {
   function startAdd() {
     setEditId(null)
     setAdding(true)
+    setNotifyDues(true)
     setForm({ full_name: '', email: '', membership_type: 'Membership', status: 'active', renewal_date: plusOneYear(null), expired_date: null, autorenew: false })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -200,9 +206,11 @@ export default function MembersManager() {
     setMsg(null)
     try {
       if (adding) {
-        const { member } = await apiWrite('POST', { member: form })
+        const r = await apiWrite('POST', { member: form, notifyDues: !!form.dues_pending && notifyDues })
+        const member = r.member as Member
         setMembers((prev) => [...prev, member].sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '')))
-        setMsg({ text: `Added ${member.full_name}.`, ok: true })
+        const mail = r.emailed ? ` Payment instructions emailed to ${member.email}.` : r.emailError ? ` (The payment email couldn’t be sent: ${r.emailError})` : ''
+        setMsg({ text: `Added ${member.full_name}${member.dues_pending ? ' (dues pending)' : ''}.${mail}`, ok: !r.emailError })
       } else if (editId) {
         const { member } = await apiWrite('PATCH', { id: editId, updates: form })
         setMembers((prev) => prev.map((m) => (m.id === editId ? member : m)))
@@ -242,6 +250,34 @@ export default function MembersManager() {
     } finally {
       setBusy(false)
     }
+  }
+
+  // Dues pending → paid in person: clears the flag (their year already started
+  // when they joined), logs the payment, and emails a thank-you unless skipped.
+  async function markDuesPaid(m: Member) {
+    if (!confirm(`Mark ${m.full_name}'s dues as paid in person?`)) return
+    const notify = !!m.email && confirm(`Email ${m.email} a short “Thank you — your dues are paid” note?\n\nOK = send · Cancel = don't email`)
+    setBusy(true); setMsg(null)
+    try {
+      const r = await apiWrite('PATCH', { id: m.id, action: 'dues_paid', notify })
+      const member = r.member as Member
+      setMembers((prev) => prev.map((x) => (x.id === m.id ? member : x)))
+      const mail = r.emailed ? ` Thank-you emailed to ${member.email}.` : r.emailError ? ` (The thank-you couldn’t be sent: ${r.emailError})` : ''
+      setMsg({ text: `${member.full_name}'s dues are marked paid.${mail}`, ok: !r.emailError })
+    } catch (e) {
+      setMsg({ text: e instanceof Error ? e.message : 'Update failed', ok: false })
+    } finally { setBusy(false) }
+  }
+
+  async function resendDues(m: Member) {
+    if (!m.email || !confirm(`Email the payment instructions to ${m.full_name} (${m.email}) again?`)) return
+    setBusy(true); setMsg(null)
+    try {
+      await apiWrite('PATCH', { id: m.id, action: 'resend_dues' })
+      setMsg({ text: `Payment instructions sent to ${m.email}.`, ok: true })
+    } catch (e) {
+      setMsg({ text: e instanceof Error ? e.message : 'Email failed', ok: false })
+    } finally { setBusy(false) }
   }
 
   async function removeMember(m: Member) {
@@ -313,7 +349,12 @@ export default function MembersManager() {
               </Field>
               {hasJoinDates && (
                 <Field label="Join date">
-                  <input type="date" style={s.input} value={(form.joined_on as string) ?? ''} onChange={(e) => setForm({ ...form, joined_on: e.target.value })} />
+                  <input type="date" style={s.input} value={(form.joined_on as string) ?? ''} onChange={(e) => {
+                    const joined_on = e.target.value
+                    // New member: their year runs from the day they joined.
+                    if (adding && joined_on && !isComp(form)) { const d = new Date(joined_on + 'T00:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() + 1); setForm({ ...form, joined_on, renewal_date: ymd(d) }) }
+                    else setForm({ ...form, joined_on })
+                  }} />
                   <span style={{ display: 'block', marginTop: 4, fontSize: 12, color: '#6b7280' }}>{adding ? 'Leave blank for today' : editing?.joined_on_approx ? 'Currently “Aug 2020 or earlier” — enter a date if you know it' : ''}</span>
                 </Field>
               )}
@@ -335,6 +376,20 @@ export default function MembersManager() {
               <Field label="Expired date">
                 <input type="date" style={s.input} value={(form.expired_date as string) ?? ''} onChange={(e) => setForm({ ...form, expired_date: e.target.value })} />
               </Field>
+              {hasDues && !isComp(form) && (
+                <Field label="Dues">
+                  <label style={s.checkboxRow}>
+                    <input type="checkbox" checked={!!form.dues_pending} onChange={(e) => setForm({ ...form, dues_pending: e.target.checked })} />
+                    <span style={{ fontSize: 14 }}>Dues pending — joined but hasn’t paid yet</span>
+                  </label>
+                  {adding && form.dues_pending && (
+                    <label style={{ ...s.checkboxRow, marginTop: 6 }}>
+                      <input type="checkbox" checked={notifyDues && !!form.email} disabled={!form.email} onChange={(e) => setNotifyDues(e.target.checked)} />
+                      <span style={{ fontSize: 13, color: form.email ? '#374151' : '#9ca3af' }}>Email them how to pay (online, or at the next screening)</span>
+                    </label>
+                  )}
+                </Field>
+              )}
               {!isComp(form) && (
                 <Field label="Auto-renew">
                   <label style={s.checkboxRow}>
@@ -365,6 +420,7 @@ export default function MembersManager() {
           </div>
           <select style={s.select} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="all">All statuses</option>
+            {hasDues && <option value="dues_pending">Dues pending</option>}
             {STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
           </select>
           <select style={s.select} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
@@ -398,12 +454,20 @@ export default function MembersManager() {
                   <td style={s.td}><Link href={`/admin/members/${m.id}`} style={s.nameLink} title="View history & payments">{m.full_name}</Link></td>
                   <td style={{ ...s.td, color: '#6b7280' }}>{m.email || '—'}</td>
                   <td style={{ ...s.td, color: '#6b7280' }}>{m.membership_type || '—'}</td>
-                  <td style={s.td}><StatusBadge status={m.status} /></td>
+                  <td style={s.td}><StatusBadge status={m.status} />{m.dues_pending && <span style={s.duesTag} title={m.dues_pending_since ? `Joined ${fmtDate(m.dues_pending_since)} — hasn't paid yet` : 'Hasn’t paid yet'}>Dues pending</span>}</td>
                   {hasJoinDates && <td style={{ ...s.td, color: m.joined_on_approx ? '#6b7280' : undefined, whiteSpace: 'nowrap' }} title={m.joined_on_approx ? 'Moved into Eventive with the Aug 2020 member batch — joined then or earlier' : undefined}>{fmtJoined(m)}</td>}
                   <td style={s.td}>{isComp(m) ? <span style={s.compTag} title={m.comp_reason || undefined}>Comp{m.comp_until ? ` · to ${fmtDate(m.comp_until)}` : ''}</span> : fmtDate(m.renewal_date)}</td>
                   <td style={s.td}>{m.autorenew ? '✓' : ''}</td>
                   <td style={{ ...s.td, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {!isComp(m) && (
+                    {m.dues_pending && (
+                      <>
+                        <button onClick={() => markDuesPaid(m)} disabled={busy} style={s.renewBtn} title="Paid their dues in person — clear 'dues pending' and email a thank-you">
+                          <CalendarCheck size={14} /> Mark paid
+                        </button>
+                        <button onClick={() => resendDues(m)} disabled={busy || !m.email} style={s.linkBtn} title={m.email ? `Email the payment instructions to ${m.email} again` : 'No email address on file'}>Resend payment email</button>
+                      </>
+                    )}
+                    {!isComp(m) && !m.dues_pending && (
                       <button onClick={() => markRenewed(m)} disabled={busy} style={s.renewBtn} title={isLapsed(m) ? 'Re-joined in person — reactivate for 1 year and email a welcome-back' : 'Paid in person — renew 1 year and email a thank-you'}>
                         <CalendarCheck size={14} /> {isLapsed(m) ? 'Reactivate' : 'Renew'}
                       </button>
@@ -445,6 +509,7 @@ function StatusBadge({ status }: { status: string | null }) {
 }
 
 const s: Record<string, React.CSSProperties> = {
+  duesTag: { display: 'inline-block', marginLeft: 6, background: '#ffedd5', color: '#9a3412', fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '2px 8px', whiteSpace: 'nowrap', verticalAlign: 'middle' },
   compTag: { display: 'inline-block', background: '#ede9fe', color: '#5b21b6', fontSize: 12, fontWeight: 700, borderRadius: 999, padding: '2px 9px', whiteSpace: 'nowrap' },
   container: { minHeight: '100vh', background: '#f9fafb' },
   header: { background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', color: 'white', padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 },

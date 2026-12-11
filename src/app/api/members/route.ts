@@ -15,6 +15,7 @@ import { isAdmin } from '@/lib/admin'
 import { COMP_TYPE } from '@/lib/comp'
 import { queueEmail, sendQueued } from '@/lib/email'
 import { inPersonThanksEmail } from '@/lib/inPersonRenewal'
+import { duesPaidThanksEmail, sendDuesPendingEmail } from '@/lib/duesPending'
 
 const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY
 
@@ -22,7 +23,7 @@ const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY
 const EDITABLE = [
   'full_name', 'first_name', 'last_name', 'email',
   'status', 'renewal_date', 'expired_date', 'autorenew', 'membership_type', 'joined_on',
-  'comp_until', 'comp_reason',
+  'comp_until', 'comp_reason', 'dues_pending',
 ] as const
 
 function admin() {
@@ -60,9 +61,15 @@ function clean(input: Record<string, any>) {
     out.renewal_date = null
     out.autorenew = false
     if (!out.status) out.status = 'active'
+    if ('dues_pending' in input) out.dues_pending = false
   } else if ('membership_type' in out) {
     out.comp_until = null
     out.comp_reason = null
+  }
+  // Dues pending: remember when it started; clearing it clears the date.
+  if ('dues_pending' in out) {
+    out.dues_pending = !!out.dues_pending
+    if (!out.dues_pending) out.dues_pending_since = null
   }
   return out
 }
@@ -84,7 +91,8 @@ function guard() {
 export async function PATCH(req: NextRequest) {
   const g = guard(); if (g) return g
   const denied = await requireAdmin(req); if (denied) return denied
-  const { id, updates, logRenewal, notify } = await req.json().catch(() => ({}))
+  const { id, updates, logRenewal, notify, action } = await req.json().catch(() => ({}))
+  if (id && action) return duesAction(id, action, notify)
   if (!id || !updates) return NextResponse.json({ error: 'id and updates are required' }, { status: 400 })
 
   // Snapshot the pre-renewal state for the audit record.
@@ -94,7 +102,13 @@ export async function PATCH(req: NextRequest) {
     prev = before
   }
 
-  const patch = { ...clean(updates), updated_at: new Date().toISOString() }
+  const patch: Record<string, any> = { ...clean(updates), updated_at: new Date().toISOString() }
+  // Newly marked dues-pending (from the edit form): start the clock today.
+  if (patch.dues_pending === true) {
+    const { data: cur } = await admin().from('members').select('dues_pending').eq('id', id).maybeSingle()
+    if (!cur?.dues_pending) patch.dues_pending_since = todayStr()
+    else delete patch.dues_pending
+  }
   const { data, error } = await admin().from('members').update(patch).eq('id', id).select().single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
 
@@ -132,12 +146,62 @@ async function sendInPersonThanks(m: any, prev: any) {
 export async function POST(req: NextRequest) {
   const g = guard(); if (g) return g
   const denied = await requireAdmin(req); if (denied) return denied
-  const { member } = await req.json().catch(() => ({}))
+  const { member, notifyDues } = await req.json().catch(() => ({}))
   if (!member?.full_name) return NextResponse.json({ error: 'full_name is required' }, { status: 400 })
-  const row = { ...clean(member), updated_at: new Date().toISOString() }
+  const row: Record<string, any> = { ...clean(member), updated_at: new Date().toISOString() }
+  // Joined but hasn't paid: an active member from today, a year from today.
+  if (row.dues_pending) {
+    row.status = 'active'
+    row.dues_pending_since = todayStr()
+    if (!row.renewal_date) row.renewal_date = plusYearFromToday()
+  }
   const { data, error } = await admin().from('members').insert(row).select().single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
-  return NextResponse.json({ member: data })
+  let emailed = false, emailError: string | null = null
+  if (data?.dues_pending && notifyDues && data.email) {
+    try { await sendDuesPendingEmail(data); emailed = true }
+    catch (e) { emailError = e instanceof Error ? e.message : 'Email failed' }
+  }
+  return NextResponse.json({ member: data, emailed, emailError })
+}
+
+function todayStr() { return new Date().toISOString().slice(0, 10) }
+function plusYearFromToday() { const d = new Date(todayStr() + 'T00:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() + 1); return d.toISOString().slice(0, 10) }
+
+// Dues-pending actions (Admin → Members):
+//   'dues_paid'   — paid in person: clear the flag (no extra year), log the
+//                   payment in their history, email a thank-you unless notify:false
+//   'resend_dues' — email the payment instructions again
+async function duesAction(id: string, action: string, notify: unknown) {
+  const { data: m } = await admin().from('members').select('*').eq('id', id).maybeSingle()
+  if (!m) return NextResponse.json({ error: 'Member not found' }, { status: 404 })
+  if (action === 'resend_dues') {
+    try { await sendDuesPendingEmail(m) }
+    catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : 'Email failed' }, { status: 502 }) }
+    return NextResponse.json({ member: m, emailed: true })
+  }
+  if (action !== 'dues_paid') return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
+  const { data, error } = await admin().from('members')
+    .update({ dues_pending: false, dues_pending_since: null, status: 'active', updated_at: new Date().toISOString() })
+    .eq('id', id).select().single()
+  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+  try {
+    await admin().from('membership_payments').insert({
+      member_id: id, email: data.email, billing_reason: 'in_person', is_subscription: false,
+      membership_type: data.membership_type || null, amount_cents: null,
+      prev_status: m.status ?? null, prev_renewal_date: m.renewal_date ?? null, prev_expired_date: m.expired_date ?? null, prev_autorenew: m.autorenew ?? null,
+      new_status: data.status ?? null, new_renewal_date: data.renewal_date ?? null, new_expired_date: data.expired_date ?? null, new_autorenew: data.autorenew ?? null,
+    })
+  } catch { /* audit log is best-effort */ }
+  let emailed = false, emailError: string | null = null
+  if (data.email && notify !== false) {
+    try {
+      const t = duesPaidThanksEmail(data)
+      const qid = await queueEmail({ email_type: 'renewal_confirmation', recipient_email: data.email, subject: t.subject, body: t.body, metadata: { auto: true, in_person: true, dues_paid: true, member_id: id } })
+      await sendQueued(qid); emailed = true
+    } catch (e) { emailError = e instanceof Error ? e.message : 'Email failed' }
+  }
+  return NextResponse.json({ member: data, emailed, emailError })
 }
 
 // Delete a member by id (?id=...).
