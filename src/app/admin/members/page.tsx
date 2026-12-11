@@ -51,6 +51,7 @@ export default function MembersManager() {
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notifyDues, setNotifyDues] = useState(true) // email payment instructions when adding a dues-pending member
+  const [notifyWelcome, setNotifyWelcome] = useState(true) // email a welcome when adding a paid / comped member
   // Extra people joining with the one being added (a household of up to 4).
   const [extras, setExtras] = useState<{ full_name: string; email: string; membership_type: string }[]>([])
   const [linkQuery, setLinkQuery] = useState('') // edit form: find a member to link into this household
@@ -194,6 +195,7 @@ export default function MembersManager() {
     setEditId(null)
     setAdding(true)
     setNotifyDues(true)
+    setNotifyWelcome(true)
     setForm({ full_name: '', email: '', membership_type: 'Membership', status: 'active', renewal_date: plusOneYear(null), expired_date: null, autorenew: false })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -242,12 +244,13 @@ export default function MembersManager() {
     setMsg(null)
     try {
       if (adding) {
-        const r = await apiWrite('POST', { member: form, household: extras, notifyDues: !!form.dues_pending && notifyDues })
+        const r = await apiWrite('POST', { member: form, household: extras, notifyDues: !!form.dues_pending && notifyDues, notifyWelcome: !form.dues_pending && notifyWelcome })
         const added = (r.members || [r.member]) as Member[]
         mergeMembers(added)
         const names = added.map((x) => x.full_name)
         const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} as a household` : names[0]
-        const mail = r.emailed ? ` Payment instructions emailed (${r.emailed} ${r.emailed === 1 ? 'inbox' : 'inboxes'}).` : r.emailError ? ` (The payment email couldn’t be sent: ${r.emailError})` : ''
+        const what = r.emailKind === 'welcome' ? 'Welcome email sent' : 'Payment instructions emailed'
+        const mail = r.emailed ? ` ${what} (${r.emailed} ${r.emailed === 1 ? 'inbox' : 'inboxes'}).` : r.emailError ? ` (The email couldn’t be sent: ${r.emailError})` : ''
         setMsg({ text: `Added ${who}${added[0]?.dues_pending ? ' (dues pending)' : ''}.${mail}`, ok: !r.emailError })
       } else if (editId) {
         const { member } = await apiWrite('PATCH', { id: editId, updates: form })
@@ -443,6 +446,13 @@ export default function MembersManager() {
                 </Field>
               )}
             </div>
+            {adding && !form.dues_pending && (
+              <label style={{ ...s.checkboxRow, marginTop: 14 }}>
+                <input type="checkbox" checked={notifyWelcome && (!!form.email || extras.some((x) => x.email.trim()))} disabled={!form.email && !extras.some((x) => x.email.trim())} onChange={(e) => setNotifyWelcome(e.target.checked)} />
+                <span style={{ fontSize: 14 }}>Send a welcome email {isComp(form) ? '(complimentary membership — no dues)' : '(with their renewal date and first screening)'}</span>
+              </label>
+            )}
+
             {adding && (
               <div style={s.hhBox}>
                 <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}><Users size={15} /> Joining together? (couple / family)</div>
