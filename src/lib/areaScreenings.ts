@@ -68,7 +68,9 @@ function filmHtml(f: AreaFilm) {
     (meta(f) ? `<p style="margin:0 0 16px;text-align:center;font-size:13px;color:#6b7280;">${escapeHtml(meta(f))}</p>` : '') +
     (f.poster ? `<img src="${escapeHtml(f.poster)}" alt="${escapeHtml(f.title)} — ${escapeHtml(f.theater)}" style="display:block;width:100%;max-width:230px;height:auto;border-radius:8px;margin:0 auto 18px;box-shadow:0 8px 22px rgba(18,40,63,0.22);" />` : '') +
     `<p style="margin:0 0 18px;font-size:16px;line-height:1.6;color:#1f2937;">${escapeHtml(f.synopsis)}</p>` +
-    `<div style="font-size:13px;font-weight:bold;letter-spacing:0.07em;text-transform:uppercase;color:${BRAND};margin:0 0 8px;">Showtimes</div>` +
+    // Name the theater right on the showtimes, so nobody heads to the wrong one.
+    `<div style="margin:0 0 8px;line-height:1.4;"><span style="font-size:13px;font-weight:bold;letter-spacing:0.07em;text-transform:uppercase;color:${BRAND};">Showtimes</span>` +
+    `<span style="font-size:15px;color:#1f2937;"> at the <strong>${escapeHtml(f.theater)}</strong> &middot; ${escapeHtml(f.city)}</span></div>` +
     `<table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 ${f.showtimesNote ? 6 : 14}px;background:#f4f6f9;border:1px solid #e6eaef;border-radius:8px;">${rows}</table>` +
     (f.showtimesNote ? `<p style="margin:0 0 14px;font-size:13px;color:#6b7280;">${escapeHtml(f.showtimesNote)}</p>` : '') +
     (f.notes || []).map(noteHtml).join('') +
@@ -97,7 +99,7 @@ export function renderAreaScreenings(e: AreaEdition): { subject: string; html: s
     `${heading.toUpperCase()} — ${sub}`, '', 'Hi {{first_name}},', '', intro, '',
     ...e.films.flatMap((f) => [
       `${f.title.toUpperCase()} — ${f.theater}, ${f.city}${f.tag ? ` (${f.tag})` : ''}`,
-      ...(meta(f) ? [meta(f)] : []), '', f.synopsis, '', 'SHOWTIMES:',
+      ...(meta(f) ? [meta(f)] : []), '', f.synopsis, '', `SHOWTIMES at the ${f.theater}, ${f.city}:`,
       ...f.showtimes.map((s) => `- ${day(s.date)}${s.label ? ` (${s.label})` : ''}: ${timesText(s.times)}${s.room ? ` · ${s.room}` : ''}`),
       ...(f.showtimesNote ? [f.showtimesNote] : []),
       ...(f.notes || []).map((n) => `NOTE: ${n.text}`),
