@@ -29,12 +29,16 @@ type Person = { id?: string; email?: string; name?: string; tier?: string }
 // What we know about the money behind an activation, for the payment record.
 type PayInfo = { paymentIntent: string | null; charge: string | null; amountCents: number | null; billingReason: string }
 
-async function activateOne(p: Person, householdId: string | null, isSub: boolean, customer: string | null, subscription: string | null, pay: PayInfo) {
+// Returns who was activated; `silent` skips the per-person confirmation (the
+// household path sends one per inbox instead).
+async function activateOne(p: Person, householdId: string | null, isSub: boolean, customer: string | null, subscription: string | null, pay: PayInfo, silent = false) {
   const db = admin()
   const mail = (p.email || '').trim().toLowerCase()
   let member: any = null
   if (p.id) { const { data } = await db.from('members').select('*').eq('id', p.id).maybeSingle(); member = data }
-  if (!member && mail) { const { data } = await db.from('members').select('*').eq('email', mail).maybeSingle(); member = data }
+  // By email only as a fallback; a shared inbox can have several records, so
+  // take the most recent rather than failing (which would create a duplicate).
+  if (!member && mail) { const { data } = await db.from('members').select('*').eq('email', mail).order('renewal_date', { ascending: false, nullsFirst: false }).limit(1); member = data?.[0] || null }
 
   // Dues pending (joined in person, paying now): settle the dues — their year
   // already started the day they joined, so don't add another one.
@@ -83,8 +87,9 @@ async function activateOne(p: Person, householdId: string | null, isSub: boolean
     } catch { /* payment record is best-effort */ }
   }
 
-  if (mail) {
-    const displayName = (member?.full_name && String(member.full_name).trim()) || (p.name && p.name.trim()) || mail.split('@')[0]
+  const who = { email: String(member?.email || mail || '').trim().toLowerCase(), name: (member?.full_name && String(member.full_name).trim()) || (p.name && p.name.trim()) || '', renewal }
+  if (mail && !silent) {
+    const displayName = who.name || mail.split('@')[0]
     const plan = isSub
       ? `You opted to have this membership auto-renew each year. This will continue until you decide to end your membership; you can do this at any time by visiting our Member Portal at ${SITE_URL}.`
       : `This is a one-year membership. You will be notified when it is time to renew if you wish to continue your membership past this year.`
@@ -98,11 +103,37 @@ async function activateOne(p: Person, householdId: string | null, isSub: boolean
       await sendQueued(id)
     } catch { /* confirmation email is best-effort; payment already recorded */ }
   }
+  return who
 }
 
-// Activate everyone a payment covers (person1, and person2 if it's a couple).
+// Activate everyone a payment covers: a household list (member_ids), or the
+// older person1 + optional person2 form.
 async function activateFromMeta(meta: any, isSub: boolean, customer: string | null, subscription: string | null, pay: PayInfo, fallbackEmail?: string | null) {
   const hh = meta?.household_id || null
+  // Household payment: settle exactly the members paid for, by id.
+  if (meta?.member_ids) {
+    const ids = String(meta.member_ids).split(',').filter(Boolean)
+    const tiers = String(meta.tiers || '').split(',')
+    const done: { email: string; name: string; renewal: string }[] = []
+    for (let i = 0; i < ids.length; i++) {
+      done.push(await activateOne({ id: ids[i], tier: tiers[i] || 'regular' }, hh, isSub, customer, subscription, pay, true))
+    }
+    // One confirmation per inbox, listing everyone on it.
+    const byEmail = new Map<string, typeof done>()
+    for (const d of done) if (d.email) byEmail.set(d.email, [...(byEmail.get(d.email) || []), d])
+    for (const [mail, list] of Array.from(byEmail.entries())) {
+      const lines = list.map((d) => `• ${d.name || mail} — active through ${pretty(d.renewal)}`).join('\n')
+      const plan = isSub
+        ? `You opted to have ${list.length > 1 ? 'these memberships' : 'this membership'} auto-renew each year — together, in one payment. You can change this anytime in our Member Portal at ${SITE_URL}.`
+        : `This is a one-year payment. We'll let you know when it's time to renew.`
+      const body = `Thank you — your Footcandle Film Society ${list.length > 1 ? 'memberships are' : 'membership is'} confirmed:\n\n${lines}\n\n${plan}\n\nYou'll receive email notifications of all film screenings and events.\n\nWe'll see you at the movies.\n— Footcandle Film Society`
+      try {
+        const id = await queueEmail({ email_type: 'renewal_confirmation', recipient_email: mail, subject: `Your Footcandle Film Society ${list.length > 1 ? 'memberships are' : 'membership is'} confirmed`, body, metadata: { auto: true, household: true } })
+        await sendQueued(id)
+      } catch { /* best-effort; payment already recorded */ }
+    }
+    return
+  }
   await activateOne({ id: meta?.member_id, email: meta?.email || fallbackEmail, name: meta?.name, tier: meta?.tier }, hh, isSub, customer, subscription, pay)
   if (meta?.member2_email || meta?.member2_id) {
     await activateOne({ id: meta?.member2_id, email: meta?.member2_email, name: meta?.member2_name, tier: meta?.member2_tier }, hh, isSub, customer, subscription, pay)
@@ -150,7 +181,8 @@ export async function POST(req: NextRequest) {
       // Keep autorenew in sync when someone cancels/re-enables in the billing portal.
       const sub: any = event.data.object
       const stillRenewing = event.type !== 'customer.subscription.deleted' && sub.status !== 'canceled' && !sub.cancel_at_period_end
-      for (const memberId of [sub.metadata?.member_id, sub.metadata?.member2_id]) {
+      const ids = sub.metadata?.member_ids ? String(sub.metadata.member_ids).split(',') : [sub.metadata?.member_id, sub.metadata?.member2_id]
+      for (const memberId of ids) {
         if (memberId) await admin().from('members').update({ autorenew: !!stillRenewing }).eq('id', memberId)
       }
     }

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import type { Member } from '@/types'
 import Link from 'next/link'
-import { ArrowLeft, Search, Plus, RefreshCw, Trash2, Save, X, CalendarCheck, History } from 'lucide-react'
+import { ArrowLeft, Search, Plus, RefreshCw, Trash2, Save, X, CalendarCheck, History, Users } from 'lucide-react'
 
 type Editable = Partial<Member>
 
@@ -51,6 +51,9 @@ export default function MembersManager() {
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notifyDues, setNotifyDues] = useState(true) // email payment instructions when adding a dues-pending member
+  // Extra people joining with the one being added (a household of up to 4).
+  const [extras, setExtras] = useState<{ full_name: string; email: string; membership_type: string }[]>([])
+  const [linkQuery, setLinkQuery] = useState('') // edit form: find a member to link into this household
 
   useEffect(() => {
     ;(async () => {
@@ -199,6 +202,39 @@ export default function MembersManager() {
     setEditId(null)
     setAdding(false)
     setForm({})
+    setExtras([])
+    setLinkQuery('')
+  }
+
+  // Everyone sharing a member's household (including them).
+  const householdOf = (m: Member) => (m.household_id ? members.filter((x) => x.household_id === m.household_id) : [m])
+  const mergeMembers = (list: Member[]) => setMembers((prev) => {
+    const byId = new Map(prev.map((x) => [x.id, x]))
+    for (const x of list) byId.set(x.id, x)
+    return Array.from(byId.values())
+  })
+
+  async function linkHousehold(m: Member) {
+    const q = linkQuery.trim().toLowerCase()
+    const other = members.find((x) => x.id !== m.id && (`${x.full_name} (${x.email || 'no email'})`.toLowerCase() === q))
+    if (!other) { setMsg({ text: 'Pick a member from the list to link with.', ok: false }); return }
+    setBusy(true); setMsg(null)
+    try {
+      const r = await apiWrite('PATCH', { id: m.id, action: 'link_household', otherId: other.id })
+      mergeMembers(r.members || [])
+      setLinkQuery('')
+      setMsg({ text: `Linked ${m.full_name} and ${other.full_name} as a household — they can now pay together.`, ok: true })
+    } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Link failed', ok: false }) } finally { setBusy(false) }
+  }
+
+  async function unlinkHousehold(m: Member) {
+    if (!confirm(`Remove ${m.full_name} from their household? Their membership isn't changed — they just won't pay together anymore.`)) return
+    setBusy(true); setMsg(null)
+    try {
+      const r = await apiWrite('PATCH', { id: m.id, action: 'unlink_household' })
+      mergeMembers(r.members || [])
+      setMsg({ text: `${m.full_name} is no longer linked to a household.`, ok: true })
+    } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Update failed', ok: false }) } finally { setBusy(false) }
   }
 
   async function saveForm() {
@@ -206,11 +242,13 @@ export default function MembersManager() {
     setMsg(null)
     try {
       if (adding) {
-        const r = await apiWrite('POST', { member: form, notifyDues: !!form.dues_pending && notifyDues })
-        const member = r.member as Member
-        setMembers((prev) => [...prev, member].sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '')))
-        const mail = r.emailed ? ` Payment instructions emailed to ${member.email}.` : r.emailError ? ` (The payment email couldn’t be sent: ${r.emailError})` : ''
-        setMsg({ text: `Added ${member.full_name}${member.dues_pending ? ' (dues pending)' : ''}.${mail}`, ok: !r.emailError })
+        const r = await apiWrite('POST', { member: form, household: extras, notifyDues: !!form.dues_pending && notifyDues })
+        const added = (r.members || [r.member]) as Member[]
+        mergeMembers(added)
+        const names = added.map((x) => x.full_name)
+        const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} as a household` : names[0]
+        const mail = r.emailed ? ` Payment instructions emailed (${r.emailed} ${r.emailed === 1 ? 'inbox' : 'inboxes'}).` : r.emailError ? ` (The payment email couldn’t be sent: ${r.emailError})` : ''
+        setMsg({ text: `Added ${who}${added[0]?.dues_pending ? ' (dues pending)' : ''}.${mail}`, ok: !r.emailError })
       } else if (editId) {
         const { member } = await apiWrite('PATCH', { id: editId, updates: form })
         setMembers((prev) => prev.map((m) => (m.id === editId ? member : m)))
@@ -255,15 +293,21 @@ export default function MembersManager() {
   // Dues pending → paid in person: clears the flag (their year already started
   // when they joined), logs the payment, and emails a thank-you unless skipped.
   async function markDuesPaid(m: Member) {
-    if (!confirm(`Mark ${m.full_name}'s dues as paid in person?`)) return
-    const notify = !!m.email && confirm(`Email ${m.email} a short “Thank you — your dues are paid” note?\n\nOK = send · Cancel = don't email`)
+    const othersOwing = householdOf(m).filter((x) => x.id !== m.id && x.dues_pending)
+    let household = false
+    if (othersOwing.length) {
+      const all = [m, ...othersOwing].map((x) => x.full_name).join(', ')
+      household = confirm(`Mark the whole household paid (${all})?\n\nOK = everyone · Cancel = just ${m.full_name}`)
+    }
+    if (!household && !confirm(`Mark ${m.full_name}'s dues as paid in person?`)) return
+    const notify = confirm(`Email a short “Thank you — your dues are paid” note?\n\nOK = send · Cancel = don't email`)
     setBusy(true); setMsg(null)
     try {
-      const r = await apiWrite('PATCH', { id: m.id, action: 'dues_paid', notify })
-      const member = r.member as Member
-      setMembers((prev) => prev.map((x) => (x.id === m.id ? member : x)))
-      const mail = r.emailed ? ` Thank-you emailed to ${member.email}.` : r.emailError ? ` (The thank-you couldn’t be sent: ${r.emailError})` : ''
-      setMsg({ text: `${member.full_name}'s dues are marked paid.${mail}`, ok: !r.emailError })
+      const r = await apiWrite('PATCH', { id: m.id, action: 'dues_paid', notify, household })
+      const updated = (r.members || [r.member]) as Member[]
+      mergeMembers(updated)
+      const mail = r.emailed ? ` Thank-you emailed.` : r.emailError ? ` (The thank-you couldn’t be sent: ${r.emailError})` : ''
+      setMsg({ text: `${updated.map((x) => x.full_name).join(' and ')} — dues marked paid.${mail}`, ok: !r.emailError })
     } catch (e) {
       setMsg({ text: e instanceof Error ? e.message : 'Update failed', ok: false })
     } finally { setBusy(false) }
@@ -399,6 +443,51 @@ export default function MembersManager() {
                 </Field>
               )}
             </div>
+            {adding && (
+              <div style={s.hhBox}>
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}><Users size={15} /> Joining together? (couple / family)</div>
+                <div style={{ fontSize: 12.5, color: '#6b7280', marginBottom: 10 }}>Each person becomes their own member with the same join date, renewal date and dues status — linked as a household so they can pay together. Leave an email blank to use the same email as above.</div>
+                {extras.map((x, i) => (
+                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '1.3fr 1.3fr 1fr auto', gap: 8, marginBottom: 8 }}>
+                    <input style={s.input} placeholder="Full name" value={x.full_name} onChange={(e) => setExtras((p) => p.map((y, j) => (j === i ? { ...y, full_name: e.target.value } : y)))} />
+                    <input style={s.input} placeholder="Email (blank = same as above)" value={x.email} onChange={(e) => setExtras((p) => p.map((y, j) => (j === i ? { ...y, email: e.target.value } : y)))} />
+                    <select style={s.input} value={x.membership_type} onChange={(e) => setExtras((p) => p.map((y, j) => (j === i ? { ...y, membership_type: e.target.value } : y)))}>
+                      {TYPES.filter((t) => t !== 'Comp').map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                    <button onClick={() => setExtras((p) => p.filter((_, j) => j !== i))} style={s.iconBtn} title="Remove"><X size={16} /></button>
+                  </div>
+                ))}
+                {extras.length < 3 && (
+                  <button onClick={() => setExtras((p) => [...p, { full_name: '', email: '', membership_type: (form.membership_type as string) || 'Membership' }])} style={s.secondaryBtn}>
+                    <Plus size={14} /> Add another person to this household
+                  </button>
+                )}
+              </div>
+            )}
+
+            {editId && editing && (
+              <div style={s.hhBox}>
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}><Users size={15} /> Household</div>
+                {householdOf(editing).length > 1 ? (
+                  <div style={{ fontSize: 14, marginBottom: 10 }}>
+                    Linked with {householdOf(editing).filter((x) => x.id !== editing.id).map((x) => x.full_name).join(', ')} — they can pay together.{' '}
+                    <button onClick={() => unlinkHousehold(editing)} disabled={busy} style={{ ...s.linkBtn, marginLeft: 4 }}>Remove {editing.full_name} from household</button>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 13, color: '#6b7280', marginBottom: 10 }}>Not linked to anyone. Link a spouse or family member so they can pay together (up to 4 people).</div>
+                )}
+                {householdOf(editing).length < 4 && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <input list="member-link-options" style={{ ...s.input, flex: '1 1 280px' }} placeholder="Start typing a member’s name…" value={linkQuery} onChange={(e) => setLinkQuery(e.target.value)} />
+                    <datalist id="member-link-options">
+                      {members.filter((x) => x.id !== editing.id && (!editing.household_id || x.household_id !== editing.household_id)).map((x) => <option key={x.id} value={`${x.full_name} (${x.email || 'no email'})`} />)}
+                    </datalist>
+                    <button onClick={() => linkHousehold(editing)} disabled={busy || !linkQuery.trim()} style={s.secondaryBtn}>Link to household</button>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
               <button onClick={saveForm} disabled={busy} style={{ ...s.primaryBtn, opacity: busy ? 0.6 : 1 }}>
                 <Save size={16} /> {busy ? 'Saving…' : 'Save'}
@@ -451,7 +540,7 @@ export default function MembersManager() {
             <tbody>
               {filtered.map((m) => (
                 <tr key={m.id} style={{ borderBottom: '1px solid #eee' }}>
-                  <td style={s.td}><Link href={`/admin/members/${m.id}`} style={s.nameLink} title="View history & payments">{m.full_name}</Link></td>
+                  <td style={s.td}><Link href={`/admin/members/${m.id}`} style={s.nameLink} title="View history & payments">{m.full_name}</Link>{m.household_id && householdOf(m).length > 1 && <span style={s.hhTag} title={`Household: ${householdOf(m).map((x) => x.full_name).join(', ')}`}><Users size={12} /> {householdOf(m).length}</span>}</td>
                   <td style={{ ...s.td, color: '#6b7280' }}>{m.email || '—'}</td>
                   <td style={{ ...s.td, color: '#6b7280' }}>{m.membership_type || '—'}</td>
                   <td style={s.td}><StatusBadge status={m.status} />{m.dues_pending && <span style={s.duesTag} title={m.dues_pending_since ? `Joined ${fmtDate(m.dues_pending_since)} — hasn't paid yet` : 'Hasn’t paid yet'}>Dues pending</span>}</td>
@@ -509,6 +598,8 @@ function StatusBadge({ status }: { status: string | null }) {
 }
 
 const s: Record<string, React.CSSProperties> = {
+  hhTag: { display: 'inline-flex', alignItems: 'center', gap: 3, marginLeft: 6, background: '#e0e7ff', color: '#3730a3', fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '1px 7px', verticalAlign: 'middle' },
+  hhBox: { marginTop: 16, padding: 14, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10 },
   duesTag: { display: 'inline-block', marginLeft: 6, background: '#ffedd5', color: '#9a3412', fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '2px 8px', whiteSpace: 'nowrap', verticalAlign: 'middle' },
   compTag: { display: 'inline-block', background: '#ede9fe', color: '#5b21b6', fontSize: 12, fontWeight: 700, borderRadius: 999, padding: '2px 9px', whiteSpace: 'nowrap' },
   container: { minHeight: '100vh', background: '#f9fafb' },

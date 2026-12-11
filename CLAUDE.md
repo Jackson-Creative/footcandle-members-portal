@@ -156,6 +156,16 @@ free tickets (`DEFAULT_REMINDER`).
    settles the dues **without adding a year**. In person: **Mark paid** (`PATCH /api/members`
    `action:'dues_paid'`) clears the flag, logs `in_person`, emails a thank-you. **Resend payment email**
    = `action:'resend_dues'`. No automatic reminders or expiry (by request).
+7. **Households** (`lib/household.ts`, existing `members.household_id`; up to 4): couples/families stay
+   individual members but pay together. Admin → Members: add up to 4 people at once ("Joining
+   together?"), or link/unlink existing members in the edit form (`action:'link_household'` /
+   `'unlink_household'`); list shows a 👥 marker. `/api/renew-context` (token or session) returns the
+   household; `/renew` shows "Who are you paying for?" (pre-ticks who owes dues, else who's expired or
+   renewing within 60 days; comps excluded) and posts `people:[{id,tier}]` to `/api/checkout`, which
+   checks each id is in the payer's household and sends `member_ids`/`tiers` metadata. The webhook
+   settles exactly those ids (dues-pending keeps its date) and sends ONE confirmation per inbox. Dues
+   emails are one per inbox listing everyone owing + total; links carry `&dues=1` so a partner's link
+   after everyone paid shows "already paid". Mark paid can cover the whole household.
 
 ## Scheduled jobs (`vercel.json`)
 

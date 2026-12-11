@@ -21,6 +21,8 @@ export interface Member {
   // Joined but hasn't paid yet (supabase/dues-pending.sql).
   dues_pending?: boolean
   dues_pending_since?: string | null
+  // Couples/families (up to 4) share this id: they can pay together.
+  household_id?: string | null
   updated_at: string
 }
 

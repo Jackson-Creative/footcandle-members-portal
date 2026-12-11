@@ -7,15 +7,15 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
-import RenewForm from './RenewForm'
-
-type Member = { full_name: string; email: string | null; membership_type: string | null; renewal_date: string | null; status: string | null }
+import RenewForm, { type Person } from './RenewForm'
 
 export default function RenewPage() {
   const [loading, setLoading] = useState(true)
   const [email, setEmail] = useState('')
   const [token, setToken] = useState('')
-  const [member, setMember] = useState<Member | null>(null)
+  const [member, setMember] = useState<Person | null>(null)
+  const [household, setHousehold] = useState<Person[]>([])
+  const [fromDuesEmail, setFromDuesEmail] = useState(false)
   const [canceled, setCanceled] = useState(false)
   const [linkError, setLinkError] = useState('')
 
@@ -23,6 +23,7 @@ export default function RenewPage() {
     ;(async () => {
       const params = new URLSearchParams(window.location.search)
       setCanceled(params.get('canceled') === '1')
+      setFromDuesEmail(params.get('dues') === '1')
       const t = params.get('t')
 
       // 1) Signed renewal link — no login needed.
@@ -31,7 +32,7 @@ export default function RenewPage() {
           const res = await fetch(`/api/renew-context?t=${encodeURIComponent(t)}`)
           const json = await res.json().catch(() => ({}))
           if (res.ok && json.email) {
-            setToken(t); setEmail(json.email); setMember(json.member); setLoading(false); return
+            setToken(t); setEmail(json.email); setMember(json.member); setHousehold(json.household || []); setLoading(false); return
           }
           // Token present but didn't verify — DON'T dump them at a login wall.
           setLinkError(json.error || 'This renewal link didn’t work.'); setLoading(false); return
@@ -44,12 +45,13 @@ export default function RenewPage() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { window.location.href = '/login?next=/renew'; return }
       setEmail(user.email || '')
-      const { data } = await supabase
-        .from('members')
-        .select('*')
-        .eq('email', user.email)
-        .order('renewal_date', { ascending: false })
-      setMember((data && (data[0] as Member)) || null)
+      // The server returns their record and household (member data isn't
+      // readable directly with the public key).
+      const { data: sess } = await supabase.auth.getSession()
+      const res = await fetch('/api/renew-context', { headers: { Authorization: `Bearer ${sess.session?.access_token || ''}` } })
+      const json = await res.json().catch(() => ({}))
+      setMember(json.member || null)
+      setHousehold(json.household || [])
       setLoading(false)
     })()
   }, [])
@@ -77,5 +79,5 @@ export default function RenewPage() {
     )
   }
 
-  return <RenewForm email={email} token={token} canceled={canceled} member={member} />
+  return <RenewForm email={email} token={token} canceled={canceled} member={member} household={household} fromDuesEmail={fromDuesEmail} />
 }
