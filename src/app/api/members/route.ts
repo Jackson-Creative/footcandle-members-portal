@@ -13,6 +13,8 @@ import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL, SUPABASE_ANON } from '@/lib/supabaseConfig'
 import { isAdmin } from '@/lib/admin'
 import { COMP_TYPE } from '@/lib/comp'
+import { queueEmail, sendQueued } from '@/lib/email'
+import { inPersonThanksEmail } from '@/lib/inPersonRenewal'
 
 const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY
 
@@ -75,12 +77,14 @@ function guard() {
   return null
 }
 
-// Update one member by id. Pass logRenewal:true (the "Renew" button) to also
-// record an in-person renewal in membership_payments as an audit entry.
+// Update one member by id. Pass logRenewal:true (the "Renew" / "Reactivate"
+// buttons) to also record an in-person renewal in membership_payments as an
+// audit entry and email the member a thank-you with their new renewal date
+// (pass notify:false to skip the email).
 export async function PATCH(req: NextRequest) {
   const g = guard(); if (g) return g
   const denied = await requireAdmin(req); if (denied) return denied
-  const { id, updates, logRenewal } = await req.json().catch(() => ({}))
+  const { id, updates, logRenewal, notify } = await req.json().catch(() => ({}))
   if (!id || !updates) return NextResponse.json({ error: 'id and updates are required' }, { status: 400 })
 
   // Snapshot the pre-renewal state for the audit record.
@@ -106,7 +110,22 @@ export async function PATCH(req: NextRequest) {
       })
     } catch { /* audit log is best-effort */ }
   }
-  return NextResponse.json({ member: data })
+
+  // Thank-you email (best-effort: the renewal itself has already been saved).
+  let emailed = false, emailError: string | null = null
+  if (logRenewal && data?.email && notify !== false) {
+    try { await sendInPersonThanks(data, prev); emailed = true }
+    catch (e) { emailError = e instanceof Error ? e.message : 'Email failed' }
+  }
+  return NextResponse.json({ member: data, emailed, emailError })
+}
+
+// After an in-person renewal: email the member a thank-you with their new
+// renewal date (text in lib/inPersonRenewal).
+async function sendInPersonThanks(m: any, prev: any) {
+  const { subject, body, lapsed } = inPersonThanksEmail(m, prev)
+  const qid = await queueEmail({ email_type: 'renewal_confirmation', recipient_email: m.email, subject, body, metadata: { auto: true, in_person: true, reactivated: lapsed, member_id: m.id } })
+  await sendQueued(qid)
 }
 
 // Create a new member (e.g. a walk-up who joined in person).

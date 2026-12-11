@@ -145,8 +145,10 @@ free tickets (`DEFAULT_REMINDER`).
 3. `POST /api/billing-portal` — member manages card / cancels auto-renew in Stripe.
 4. `POST /api/admin/refund` — refunds a payment and restores the snapshot (leaves
    auto-renew alone). Mainly for accidental double payments.
-5. In-person renewals are recorded from the admin member page (`logRenewal`) and
-   show in member history.
+5. In-person renewals: Admin → Members **Renew** (active) / **Reactivate** (lapsed) buttons →
+   `PATCH /api/members` with `logRenewal` — extends a year, logs `membership_payments`
+   (`in_person`), and emails a thank-you with the new date (`lib/inPersonRenewal.ts`: "Welcome back"
+   if lapsed; `notify:false` skips it). Shows in member history.
 
 ## Scheduled jobs (`vercel.json`)
 
