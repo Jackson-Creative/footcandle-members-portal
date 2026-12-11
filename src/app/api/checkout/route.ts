@@ -1,7 +1,9 @@
 // ════════════════════════════════════════════════════════════════════
 // Create a Stripe Checkout Session for a membership renewal/join. Supports a
-// SECOND person (e.g. a spouse) paid together in one payment. Requires a
-// logged-in session OR a signed renewal-link token to identify person 1.
+// SECOND person (e.g. a spouse) paid together in one payment — or, with
+// `people: [{id, tier}]`, any members of the payer's HOUSEHOLD (up to 4), each
+// its own line item; the webhook settles them by member id. Requires a
+// logged-in session OR a signed renewal-link token to identify the payer.
 // Inline price_data — no pre-created Stripe Price IDs. Requires STRIPE_SECRET_KEY.
 // ════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from 'next/server'
@@ -10,6 +12,7 @@ import { getStripe, TIERS } from '@/lib/stripe'
 import { SUPABASE_URL, SUPABASE_ANON } from '@/lib/supabaseConfig'
 import { verifyToken } from '@/lib/renewToken'
 import { admin } from '@/lib/email'
+import { MAX_HOUSEHOLD, isCompMember, payableFor } from '@/lib/household'
 
 export const runtime = 'nodejs'
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://members.footcandle.org'
@@ -35,7 +38,7 @@ async function memberIdForEmail(email: string) {
 export async function POST(req: NextRequest) {
   if (!process.env.STRIPE_SECRET_KEY) return NextResponse.json({ error: 'Server is missing STRIPE_SECRET_KEY. Add the Stripe keys in Vercel, then redeploy.' }, { status: 500 })
 
-  const { tier, mode, token, second } = await req.json().catch(() => ({}))
+  const { tier, mode, token, second, people } = await req.json().catch(() => ({}))
 
   // Identify person 1 — signed renewal token (no login) OR the session.
   let email = ''
@@ -52,9 +55,42 @@ export async function POST(req: NextRequest) {
   }
   if (!email) return NextResponse.json({ error: 'Please sign in to renew.' }, { status: 401 })
 
-  if (!TIERS[tier as string]) return NextResponse.json({ error: 'Choose a membership type.' }, { status: 400 })
   if (mode !== 'subscription' && mode !== 'payment') return NextResponse.json({ error: 'Choose a payment option.' }, { status: 400 })
   if (!memberId) memberId = await memberIdForEmail(email)
+  const cancel_url = `${SITE_URL}/renew?canceled=1${verifyToken(token) ? `&t=${encodeURIComponent(token)}` : ''}`
+
+  // Household payment: the payer picks which household members to pay for.
+  if (Array.isArray(people) && people.length) {
+    const { data: payer } = await admin().from('members').select('*').eq('id', memberId).maybeSingle()
+    if (!payer) return NextResponse.json({ error: 'We could not find your membership.' }, { status: 404 })
+    const allowed = new Map((await payableFor(payer)).map((m: any) => [m.id, m]))
+    const picks: { id: string; tier: string }[] = []
+    for (const p of people.slice(0, MAX_HOUSEHOLD)) {
+      const m = allowed.get(String(p?.id || ''))
+      if (!m) return NextResponse.json({ error: 'One of those people isn’t part of your household.' }, { status: 403 })
+      if (isCompMember(m)) continue // complimentary — nothing to pay
+      picks.push({ id: m.id, tier: p?.tier === 'student' ? 'student' : 'regular' })
+    }
+    if (!picks.length) return NextResponse.json({ error: 'Choose at least one person to pay for.' }, { status: 400 })
+    const hh = payer.household_id || (picks.length > 1 ? (globalThis.crypto as any).randomUUID() : '')
+    const hmeta: Record<string, string> = {
+      member_id: picks[0].id, tier: picks[0].tier, mode, email,
+      member_ids: picks.map((x) => x.id).join(','), tiers: picks.map((x) => x.tier).join(','),
+      ...(hh ? { household_id: hh } : {}),
+    }
+    try {
+      const session = await getStripe().checkout.sessions.create({
+        mode, line_items: picks.map((x) => lineItem(x.tier, mode)), customer_email: email,
+        success_url: `${SITE_URL}/renew/success?session_id={CHECKOUT_SESSION_ID}`, cancel_url, metadata: hmeta,
+        ...(mode === 'subscription' ? { subscription_data: { metadata: hmeta } } : {}),
+      })
+      return NextResponse.json({ url: session.url })
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not start checkout' }, { status: 502 })
+    }
+  }
+
+  if (!TIERS[tier as string]) return NextResponse.json({ error: 'Choose a membership type.' }, { status: 400 })
 
   // Optional second person (couple paying together).
   const secondEmail = (second?.email || '').trim().toLowerCase()
@@ -79,7 +115,7 @@ export async function POST(req: NextRequest) {
       line_items,
       customer_email: email,
       success_url: `${SITE_URL}/renew/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${SITE_URL}/renew?canceled=1`,
+      cancel_url,
       metadata,
       ...(mode === 'subscription' ? { subscription_data: { metadata } } : {}),
     })
