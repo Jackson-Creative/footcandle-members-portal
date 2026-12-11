@@ -77,6 +77,14 @@ src/
 
 ## Key patterns (follow these)
 
+- **Access rules (RLS) — `supabase/security-rls.sql`.** The anon key is public, so RLS is the real
+  protection. Not signed in: published `film_screenings` / `screening_dates` / `community_events`
+  only. Signed-in member: also own `members` rows (by login email) + own `checkins`, `events`,
+  published `admin_notes`. Staff listed in `app_staff` (`admin` / `door`): what the admin pages and
+  check-in iPads do directly (`is_admin()` / `is_staff()`). Everything else (`email_log`,
+  `membership_payments`, `membership_inquiries`, `email_templates`, `stripe_events`) is server-only.
+  Poster uploads: admins only. **Server routes that read member data must use `admin()`** (service
+  role), never the anon client. New admins must be added to BOTH `NEXT_PUBLIC_ADMIN_EMAILS` and `app_staff`.
 - **Reads vs writes.** Browser code reads with the anon key (RLS read policies).
   All writes to member/PII/admin data go through `src/app/api/*` routes using the
   **service-role** key (`SUPABASE_SERVICE_ROLE_KEY`, server-only).
@@ -111,6 +119,18 @@ inquiry `joined_at`. Prospects who haven't joined get one follow-up after 10 day
 invitations can carry a one-time note (inserted after the greeting; not saved, not in follow-ups). The
 invitation must contain `{{next_screening}}`: the next *standard monthly* screening, detected as
 the soonest non-OBSCURA film that plays on 2+ days.
+
+## "Around Town" area-screenings emails
+
+Recurring promo spotlighting films at OTHER local theaters (Carolina Theater, New State Cinema…),
+not Footcandle events. Template: `src/lib/areaScreenings.ts` (`renderAreaScreenings`). Each mailing
+is a JSON edition in `email-editions/area-screenings/<date>.json` (films, theater, poster URL,
+synopsis, showtimes, notes such as accessibility warnings, online-tickets yes/no, trailer link). Render with
+`npx tsx --tsconfig tsconfig.json scripts/area-screenings.ts <edition.json> <outDir>` → `body.html`
+(queue `html_body`), `body.txt`, `subject.txt`, `preview.html`. Take posters, synopses and showtimes
+from the theaters' own movie pages (their day tabs load per click — read each day). Every edition's opening
+paragraph ends with a bold reminder that these aren't Footcandle screenings and membership gives no
+free tickets (`DEFAULT_REMINDER`).
 
 ## Payments flow (Stripe)
 
@@ -192,6 +212,6 @@ Never commit real secret values. The Supabase publishable key in source is inten
 
 ## Known gaps / TODO
 
-- No schema/RLS in version control (see above).
+- No full schema dump in version control (RLS is in `supabase/security-rls.sql`).
 - No automated tests or ESLint config.
 - `src/types/index.ts` is partial (no types for screenings, email queue, payments).
