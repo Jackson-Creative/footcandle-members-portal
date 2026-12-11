@@ -12,6 +12,8 @@ const STATUSES = ['active', 'expired', 'canceled'] as const
 // 'Comp' = complimentary (free): active, no dues, no renewal date or reminders.
 const TYPES = ['Membership', 'Regular', 'Student', 'Comp'] as const
 const isComp = (m: { membership_type?: string | null }) => (m.membership_type || '') === 'Comp'
+// Lapsed = not active, or still marked active but past their renewal date.
+const isLapsed = (m: Member) => m.status !== 'active' || (!!m.renewal_date && m.renewal_date.slice(0, 10) < new Date().toISOString().slice(0, 10))
 
 function ymd(d: Date) {
   return d.toISOString().slice(0, 10)
@@ -214,16 +216,29 @@ export default function MembersManager() {
     }
   }
 
+  // In-person renewal / reactivation (paid cash or check at a screening):
+  // extends a year from today (or from their current date if still active),
+  // logs it in their history, and — unless skipped — emails them a thank-you
+  // with the new renewal date ("Welcome back" if they had lapsed).
   async function markRenewed(m: Member) {
+    const lapsed = isLapsed(m)
+    const newDate = plusOneYear(m.renewal_date)
+    const verb = lapsed ? 'Reactivate' : 'Renew'
+    if (!confirm(`${verb} ${m.full_name} (paid in person) through ${fmtDate(newDate)}?`)) return
+    const notify = !!m.email && confirm(m.email
+      ? `Email ${m.email} a ${lapsed ? '“Welcome back”' : '“Thank you for renewing”'} message with their new renewal date?\n\nOK = send the email · Cancel = ${verb.toLowerCase()} without emailing`
+      : '')
     setBusy(true)
     setMsg(null)
     try {
-      const updates = { renewal_date: plusOneYear(m.renewal_date), status: 'active', expired_date: null }
-      const { member } = await apiWrite('PATCH', { id: m.id, updates, logRenewal: true })
+      const updates = { renewal_date: newDate, status: 'active', expired_date: null }
+      const r = await apiWrite('PATCH', { id: m.id, updates, logRenewal: true, notify })
+      const member = r.member as Member
       setMembers((prev) => prev.map((x) => (x.id === m.id ? member : x)))
-      setMsg({ text: `${member.full_name} renewed through ${fmtDate(member.renewal_date)}.`, ok: true })
+      const mail = r.emailed ? ` Thank-you email sent to ${member.email}.` : r.emailError ? ` (The thank-you email couldn’t be sent: ${r.emailError})` : notify ? '' : ' No email sent.'
+      setMsg({ text: `${member.full_name} ${lapsed ? 'reactivated' : 'renewed'} through ${fmtDate(member.renewal_date)}.${mail}`, ok: !r.emailError })
     } catch (e) {
-      setMsg({ text: e instanceof Error ? e.message : 'Renew failed', ok: false })
+      setMsg({ text: e instanceof Error ? e.message : `${verb} failed`, ok: false })
     } finally {
       setBusy(false)
     }
@@ -389,8 +404,8 @@ export default function MembersManager() {
                   <td style={s.td}>{m.autorenew ? '✓' : ''}</td>
                   <td style={{ ...s.td, textAlign: 'right', whiteSpace: 'nowrap' }}>
                     {!isComp(m) && (
-                      <button onClick={() => markRenewed(m)} disabled={busy} style={s.renewBtn} title="Mark paid in person — renew 1 year">
-                        <CalendarCheck size={14} /> Renew
+                      <button onClick={() => markRenewed(m)} disabled={busy} style={s.renewBtn} title={isLapsed(m) ? 'Re-joined in person — reactivate for 1 year and email a welcome-back' : 'Paid in person — renew 1 year and email a thank-you'}>
+                        <CalendarCheck size={14} /> {isLapsed(m) ? 'Reactivate' : 'Renew'}
                       </button>
                     )}
                     <Link href={`/admin/members/${m.id}`} style={s.linkBtn} title="Payments & email history">History</Link>
