@@ -125,7 +125,7 @@ the soonest non-OBSCURA film that plays on 2+ days.
 Recurring promo spotlighting films at OTHER local theaters (Carolina Theater, New State Cinema…),
 not Footcandle events. Template: `src/lib/areaScreenings.ts` (`renderAreaScreenings`). Each mailing
 is a JSON edition in `email-editions/area-screenings/<date>.json` (films, theater, poster URL,
-synopsis, showtimes, notes such as accessibility warnings, online-tickets yes/no). Render with
+synopsis, showtimes, notes such as accessibility warnings, online-tickets yes/no, trailer link). Render with
 `npx tsx --tsconfig tsconfig.json scripts/area-screenings.ts <edition.json> <outDir>` → `body.html`
 (queue `html_body`), `body.txt`, `subject.txt`, `preview.html`. Take posters, synopses and showtimes
 from the theaters' own movie pages (their day tabs load per click — read each day).

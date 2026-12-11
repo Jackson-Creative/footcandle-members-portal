@@ -24,6 +24,7 @@ export type AreaFilm = {
   showtimesNote?: string       // e.g. "All screenings are in the Upstairs theater."
   notes?: AreaNote[]
   tickets: { online: boolean; url?: string; note?: string }
+  trailer?: string             // trailer link (e.g. YouTube) → red "Watch the Trailer" button
   infoUrl?: string
 }
 export type AreaEdition = {
@@ -72,6 +73,7 @@ function filmHtml(f: AreaFilm) {
     (f.showtimesNote ? `<p style="margin:0 0 14px;font-size:13px;color:#6b7280;">${escapeHtml(f.showtimesNote)}</p>` : '') +
     (f.notes || []).map(noteHtml).join('') +
     tickets +
+    (f.trailer ? `<table width="100%" cellpadding="0" cellspacing="0" style="margin:10px 0 0;"><tr><td align="center"><a href="${escapeHtml(f.trailer)}" style="display:inline-block;background:#c1121f;color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:13px 30px;border-radius:8px;">&#9654;&nbsp; Watch the Trailer</a></td></tr></table>` : '') +
     (f.infoUrl ? `<p style="margin:12px 0 0;text-align:center;font-size:13px;"><a href="${escapeHtml(f.infoUrl)}" style="color:${BRAND};">More info on the ${escapeHtml(f.theater)} website &rarr;</a>${f.address ? `<br/><span style="color:#6b7280;">${escapeHtml(f.address)}, ${escapeHtml(f.city)}</span>` : ''}</p>` : '') +
     `</div></td></tr></table>`
 }
@@ -100,6 +102,7 @@ export function renderAreaScreenings(e: AreaEdition): { subject: string; html: s
       ...(f.showtimesNote ? [f.showtimesNote] : []),
       ...(f.notes || []).map((n) => `NOTE: ${n.text}`),
       f.tickets.online && f.tickets.url ? `Get tickets online: ${f.tickets.url}${f.tickets.note ? ` (${f.tickets.note})` : ''}` : `TICKETS: ${f.tickets.note || 'Available at the box office.'}`,
+      ...(f.trailer ? [`Watch the trailer: ${f.trailer}`] : []),
       ...(f.infoUrl ? [`More info: ${f.infoUrl}`] : []), '',
     ]),
     ...(disclaimer ? [disclaimer, ''] : []), closing,

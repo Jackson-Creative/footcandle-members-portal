@@ -12,18 +12,62 @@
       "runtime": "108 min",
       "synopsis": "Based on the life of Milton Hershey, founder of the iconic Hershey chocolate company. Milton's grit and determination to conquer the world of candy-making propel him from bankruptcy to monumental success, and the love of his life, Kitty, helps him build a legacy sweeter than any candy bar. But when Kitty falls ill, Milton's wild optimism teeters on the edge of destruction, and she sparks an even bolder dream: to leave their fortune in the hands of America's orphans.",
       "showtimes": [
-        { "date": "2026-12-11", "times": ["4:40 PM", "7:15 PM"] },
-        { "date": "2026-12-12", "times": ["2:10 PM", "4:40 PM", "7:15 PM"] },
-        { "date": "2026-12-13", "times": ["2:10 PM", "4:40 PM", "7:15 PM"] },
-        { "date": "2026-12-14", "times": ["4:40 PM", "7:15 PM"] },
-        { "date": "2026-12-15", "times": ["4:40 PM", "7:15 PM"] },
-        { "date": "2026-12-16", "times": ["4:10 PM"] }
+        {
+          "date": "2026-12-11",
+          "times": [
+            "4:40 PM",
+            "7:15 PM"
+          ]
+        },
+        {
+          "date": "2026-12-12",
+          "times": [
+            "2:10 PM",
+            "4:40 PM",
+            "7:15 PM"
+          ]
+        },
+        {
+          "date": "2026-12-13",
+          "times": [
+            "2:10 PM",
+            "4:40 PM",
+            "7:15 PM"
+          ]
+        },
+        {
+          "date": "2026-12-14",
+          "times": [
+            "4:40 PM",
+            "7:15 PM"
+          ]
+        },
+        {
+          "date": "2026-12-15",
+          "times": [
+            "4:40 PM",
+            "7:15 PM"
+          ]
+        },
+        {
+          "date": "2026-12-16",
+          "times": [
+            "4:10 PM"
+          ]
+        }
       ],
       "showtimesNote": "Showtimes as posted by the Carolina Theater through Wednesday, December 16 — check their website for later dates.",
       "notes": [
-        { "tone": "warning", "text": "All HERSHEY screenings are in the Carolina Theater's Upstairs theater, which is reached by stairs only — there is no elevator access." }
+        {
+          "tone": "warning",
+          "text": "All HERSHEY screenings are in the Carolina Theater's Upstairs theater, which is reached by stairs only — there is no elevator access."
+        }
       ],
-      "tickets": { "online": false, "note": "Advance tickets aren't available online at the Carolina Theater yet (coming soon!) — tickets can be purchased at the box office." },
+      "tickets": {
+        "online": false,
+        "note": "Advance tickets aren't available online at the Carolina Theater yet (coming soon!) — tickets can be purchased at the box office."
+      },
+      "trailer": "https://www.youtube.com/watch?v=NsHJw58wWRg",
       "infoUrl": "http://carolinatheaterhickory.com/movies/983-hershey"
     },
     {
@@ -38,10 +82,27 @@
       "genre": "Drama, Family, Fantasy",
       "synopsis": "George Bailey has spent his entire life giving to the people of Bedford Falls. All that prevents rich skinflint Mr. Potter from taking over the entire town is George's modest building and loan company. But on Christmas Eve the business's $8,000 is lost and George's troubles begin.",
       "showtimes": [
-        { "date": "2026-12-20", "times": ["1:30 PM"], "label": "Silver Screen Sunday" },
-        { "date": "2026-12-24", "times": ["7:00 PM"], "label": "Christmas Eve" }
+        {
+          "date": "2026-12-20",
+          "times": [
+            "1:30 PM"
+          ],
+          "label": "Silver Screen Sunday"
+        },
+        {
+          "date": "2026-12-24",
+          "times": [
+            "7:00 PM"
+          ],
+          "label": "Christmas Eve"
+        }
       ],
-      "tickets": { "online": true, "url": "https://www.statecinemanewton.com/movies/ST00000048-its-a-wonderful-life", "note": "Pick your showtime on the New State Cinema's page to buy in advance." },
+      "tickets": {
+        "online": true,
+        "url": "https://www.statecinemanewton.com/movies/ST00000048-its-a-wonderful-life",
+        "note": "Pick your showtime on the New State Cinema's page to buy in advance."
+      },
+      "trailer": "https://www.youtube.com/watch?v=iLR3gZrU2Xo",
       "infoUrl": "https://www.statecinemanewton.com/movies/ST00000048-its-a-wonderful-life"
     }
   ]
