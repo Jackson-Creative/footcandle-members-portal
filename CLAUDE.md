@@ -166,6 +166,11 @@ free tickets (`DEFAULT_REMINDER`).
    settles exactly those ids (dues-pending keeps its date) and sends ONE confirmation per inbox. Dues
    emails are one per inbox listing everyone owing + total; links carry `&dues=1` so a partner's link
    after everyone paid shows "already paid". Mark paid can cover the whole household.
+8. **Welcome email** (`lib/welcomeEmail.ts`): Admin → Add Member for someone already paid or comped,
+   with "Send a welcome email" ticked (default) → one email per inbox: membership status per person
+   (active-through date, or complimentary), invitations note, their first monthly screening, dashboard
+   link. Dues-pending adds get the payment email instead; online joins get the Stripe confirmation;
+   Eventive/CSV imports send nothing.
 
 ## Scheduled jobs (`vercel.json`)
 

@@ -17,6 +17,7 @@ import { queueEmail, sendQueued } from '@/lib/email'
 import { inPersonThanksEmail } from '@/lib/inPersonRenewal'
 import { duesPaidThanksEmail, sendDuesPendingEmail, sendHouseholdDuesEmails } from '@/lib/duesPending'
 import { MAX_HOUSEHOLD, firstNameOf, householdOf, joinNames } from '@/lib/household'
+import { sendWelcomeEmails } from '@/lib/welcomeEmail'
 
 const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY
 
@@ -148,7 +149,7 @@ async function sendInPersonThanks(m: any, prev: any) {
 export async function POST(req: NextRequest) {
   const g = guard(); if (g) return g
   const denied = await requireAdmin(req); if (denied) return denied
-  const { member, notifyDues, household } = await req.json().catch(() => ({}))
+  const { member, notifyDues, notifyWelcome, household } = await req.json().catch(() => ({}))
   if (!member?.full_name) return NextResponse.json({ error: 'full_name is required' }, { status: 400 })
   const row: Record<string, any> = { ...clean(member), updated_at: new Date().toISOString() }
   // Others joining with them (up to MAX_HOUSEHOLD people in all), each their
@@ -180,12 +181,14 @@ export async function POST(req: NextRequest) {
     if (e2) return NextResponse.json({ error: `Added ${data.full_name}, but not ${o.full_name}: ${e2.message}`, members: added }, { status: 400 })
     added.push(d2)
   }
-  let emailed = 0, emailError: string | null = null
-  if (data?.dues_pending && notifyDues) {
-    try { emailed = await sendHouseholdDuesEmails(added) }
-    catch (e) { emailError = e instanceof Error ? e.message : 'Email failed' }
-  }
-  return NextResponse.json({ member: data, members: added, emailed, emailError })
+  // Dues pending → payment instructions (they include a welcome);
+  // already paid or comped → a welcome email. One per inbox either way.
+  let emailed = 0, emailError: string | null = null, emailKind: 'dues' | 'welcome' | null = null
+  try {
+    if (data?.dues_pending && notifyDues) { emailKind = 'dues'; emailed = await sendHouseholdDuesEmails(added) }
+    else if (!data?.dues_pending && notifyWelcome) { emailKind = 'welcome'; emailed = await sendWelcomeEmails(added) }
+  } catch (e) { emailError = e instanceof Error ? e.message : 'Email failed' }
+  return NextResponse.json({ member: data, members: added, emailed, emailKind, emailError })
 }
 
 function todayStr() { return new Date().toISOString().slice(0, 10) }
