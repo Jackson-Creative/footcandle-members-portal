@@ -36,7 +36,10 @@ async function activateOne(p: Person, householdId: string | null, isSub: boolean
   if (p.id) { const { data } = await db.from('members').select('*').eq('id', p.id).maybeSingle(); member = data }
   if (!member && mail) { const { data } = await db.from('members').select('*').eq('email', mail).maybeSingle(); member = data }
 
-  const renewal = plusYear(member?.renewal_date || null)
+  // Dues pending (joined in person, paying now): settle the dues — their year
+  // already started the day they joined, so don't add another one.
+  const settlingDues = !!member?.dues_pending && !!member?.renewal_date
+  const renewal = settlingDues ? String(member.renewal_date).slice(0, 10) : plusYear(member?.renewal_date || null)
   const tierType = p.tier === 'student' ? 'Student' : 'Regular'
 
   // Snapshot the membership BEFORE this payment, so a refund can restore it.
@@ -51,6 +54,7 @@ async function activateOne(p: Person, householdId: string | null, isSub: boolean
       status: 'active', renewal_date: renewal, expired_date: null, autorenew: isSub,
       stripe_customer_id: customer || member.stripe_customer_id, stripe_subscription_id: subscription || member.stripe_subscription_id,
       household_id: householdId || member.household_id || null, updated_at: new Date().toISOString(),
+      ...(member && 'dues_pending' in member ? { dues_pending: false, dues_pending_since: null } : {}),
       // A comped member who pays becomes a paying member of that tier.
       ...(member.membership_type === 'Comp' ? { membership_type: tierType, comp_until: null, comp_reason: null } : {}),
     }).eq('id', member.id)

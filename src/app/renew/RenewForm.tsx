@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { MEMBERSHIP_BENEFITS } from '@/lib/benefits'
 
-type Member = { full_name: string; email: string | null; membership_type: string | null; renewal_date: string | null; status: string | null }
+type Member = { full_name: string; email: string | null; membership_type: string | null; renewal_date: string | null; status: string | null; dues_pending?: boolean }
 type Tier = 'regular' | 'student'
 type Mode = 'subscription' | 'payment'
 
@@ -69,13 +69,17 @@ export default function RenewForm({ email, token, canceled, member }: { email: s
         <Link href="/dashboard"><img src="/footcandle-logo.png" alt="Footcandle Film Society" style={{ height: 40, width: 'auto', display: 'block' }} /></Link>
 
         <h1 style={{ fontSize: 34, fontWeight: 800, marginTop: 32, letterSpacing: '-0.02em' }}>
-          {member ? `Renew your membership, ${member.full_name.split(' ')[0]}.` : 'Renew your membership'}
+          {member ? (member.dues_pending ? `Pay your membership dues, ${member.full_name.split(' ')[0]}.` : `Renew your membership, ${member.full_name.split(' ')[0]}.`) : 'Renew your membership'}
         </h1>
-        {member && renewalStr && (
+        {member && renewalStr && (member.dues_pending ? (
+          <p style={{ marginTop: 10, color: MUTED }}>
+            Welcome! Your membership is active through <b style={{ color: BRAND }}>{renewalStr}</b> — paying below settles your dues for this year.
+          </p>
+        ) : (
           <p style={{ marginTop: 10, color: MUTED }}>
             Your membership {member.status === 'expired' ? 'expired' : 'is set to renew'} on <b style={{ color: BRAND }}>{renewalStr}</b>. Renewing adds another year.
           </p>
-        )}
+        ))}
 
         {canceled && <div style={{ marginTop: 20, padding: '12px 14px', borderRadius: 8, background: '#fff4e5', color: '#8a5a00', fontSize: 14 }}>Checkout canceled — no charge was made. You can try again below.</div>}
 

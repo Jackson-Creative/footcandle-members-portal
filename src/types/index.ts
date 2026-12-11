@@ -18,6 +18,9 @@ export interface Member {
   // comp_until blank = open-ended; comp_reason e.g. Founders, Board.
   comp_until?: string | null
   comp_reason?: string | null
+  // Joined but hasn't paid yet (supabase/dues-pending.sql).
+  dues_pending?: boolean
+  dues_pending_since?: string | null
   updated_at: string
 }
 

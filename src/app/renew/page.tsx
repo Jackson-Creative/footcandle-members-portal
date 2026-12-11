@@ -46,7 +46,7 @@ export default function RenewPage() {
       setEmail(user.email || '')
       const { data } = await supabase
         .from('members')
-        .select('full_name,email,membership_type,renewal_date,status')
+        .select('*')
         .eq('email', user.email)
         .order('renewal_date', { ascending: false })
       setMember((data && (data[0] as Member)) || null)

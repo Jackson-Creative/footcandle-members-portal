@@ -149,6 +149,13 @@ free tickets (`DEFAULT_REMINDER`).
    `PATCH /api/members` with `logRenewal` — extends a year, logs `membership_payments`
    (`in_person`), and emails a thank-you with the new date (`lib/inPersonRenewal.ts`: "Welcome back"
    if lapsed; `notify:false` skips it). Shows in member history.
+6. **Dues pending** (`supabase/dues-pending.sql`: `members.dues_pending`, `dues_pending_since`): joined in
+   person but hasn't paid. Added via Admin → Members with "Dues pending" ticked — active from the join
+   date, renewal a year after — optionally emailed payment instructions (`lib/duesPending.ts`: personal
+   `/renew?t=` pay link + next monthly screening for paying at the door). Paying online: the webhook
+   settles the dues **without adding a year**. In person: **Mark paid** (`PATCH /api/members`
+   `action:'dues_paid'`) clears the flag, logs `in_person`, emails a thank-you. **Resend payment email**
+   = `action:'resend_dues'`. No automatic reminders or expiry (by request).
 
 ## Scheduled jobs (`vercel.json`)
 

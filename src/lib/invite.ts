@@ -143,17 +143,26 @@ function showtimeLines(f: FilmBlock) {
 }
 const PAY_IN_PERSON = 'Join before then and this will be your first official screening as a member — free admission. Rather pay in person? Just come to any of these showings: you can sign up and pay your dues right at the screening.'
 
-function nextScreeningHtml(f: FilmBlock | null) {
-  if (!f) return `<div style="margin:8px 0 4px;color:#4b5563;">Our next monthly screening will be announced soon &mdash; you can always join and pay in person at any of our monthly screenings.</div>`
+const NO_SCREENING = 'Our next monthly screening will be announced soon — you can always join and pay in person at any of our monthly screenings.'
+
+function nextScreeningHtml(f: FilmBlock | null, note = PAY_IN_PERSON, none = NO_SCREENING) {
+  if (!f) return `<div style="margin:8px 0 4px;color:#4b5563;">${escapeHtml(none)}</div>`
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 4px;border:1px solid #e6eaef;border-radius:10px;overflow:hidden;">` +
     `<tr><td style="background:#1e3f5f;padding:12px 16px;"><a href="${SITE_URL}/film/${f.id}" style="color:#ffffff;font-weight:bold;font-size:17px;text-decoration:none;">${escapeHtml(f.title)}</a><div style="color:#ffd76a;font-size:13px;font-weight:bold;letter-spacing:0.04em;margin-top:2px;">${escapeHtml(f.range.toUpperCase())}</div></td></tr>` +
     showtimeLines(f).map((l) => `<tr><td style="padding:10px 16px;border-bottom:1px solid #e6eaef;background:#f4f6f9;font-size:15px;line-height:1.45;color:#1f2937;"><strong>${escapeHtml(l.when)}</strong>${l.where ? `<br/><span style="color:#4b5563;">${escapeHtml(l.where)}</span>` : ''}</td></tr>`).join('') +
-    `<tr><td style="padding:12px 16px;background:#fff7e6;font-size:14px;line-height:1.55;color:#7a5200;">${escapeHtml(PAY_IN_PERSON)}</td></tr>` +
+    `<tr><td style="padding:12px 16px;background:#fff7e6;font-size:14px;line-height:1.55;color:#7a5200;">${escapeHtml(note)}</td></tr>` +
     `</table>`
 }
-function nextScreeningText(f: FilmBlock | null) {
-  if (!f) return '  Our next monthly screening will be announced soon — you can always join and pay in person at any of our monthly screenings.'
-  return `  ${f.title}\n` + showtimeLines(f).map((l) => `  • ${l.when}${l.where ? ` — ${l.where}` : ''}`).join('\n') + `\n  ${PAY_IN_PERSON}`
+function nextScreeningText(f: FilmBlock | null, note = PAY_IN_PERSON, none = NO_SCREENING) {
+  if (!f) return `  ${none}`
+  return `  ${f.title}\n` + showtimeLines(f).map((l) => `  • ${l.when}${l.where ? ` — ${l.where}` : ''}`).join('\n') + `\n  ${note}`
+}
+
+// The next monthly screening box with a custom closing note (e.g. the dues-
+// pending email: "pay your dues at any of these showings").
+export async function nextMonthlyScreeningBlock(note: string, none: string) {
+  const f = nextStandard(await upcomingFilms())
+  return { html: nextScreeningHtml(f, note, none), text: nextScreeningText(f, note, none) }
 }
 
 // Other upcoming screenings (the next monthly one is shown on its own).

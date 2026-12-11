@@ -21,6 +21,7 @@ interface Member {
   membership_type: string
   stripe_customer_id?: string | null
   comp_until?: string | null
+  dues_pending?: boolean
 }
 
 interface ScreeningDate {
@@ -262,6 +263,22 @@ export default function Dashboard() {
       </div>
 
       <div className="max-w-6xl mx-auto px-4 py-8">
+        {/* Joined but hasn't paid yet */}
+        {member.dues_pending && !isExpired && (
+          <div className="bg-white border-2 border-orange-200 rounded-2xl p-6 md:p-8 mb-8 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+              <h2 className="text-2xl font-bold text-gray-900">Your membership dues are pending</h2>
+              <p className="text-lg text-gray-600 mt-1">Welcome aboard! Pay online now, or pay at the door at our next screening.</p>
+            </div>
+            <button
+              onClick={handleRenewal}
+              className="bg-brand text-white text-lg font-bold px-8 py-4 rounded-xl hover:bg-brand-dark transition whitespace-nowrap"
+            >
+              Pay My Dues →
+            </button>
+          </div>
+        )}
+
         {/* Big, obvious renewal call-to-action when expired */}
         {isExpired && (
           <div className="bg-white border-2 border-red-200 rounded-2xl p-6 md:p-8 mb-8 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
