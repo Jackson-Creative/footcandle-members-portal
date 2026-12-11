@@ -33,14 +33,17 @@ export type AreaEdition = {
   subheading?: string
   intro?: string
   films: AreaFilm[]
-  disclaimer?: string
+  reminder?: string            // "not a Footcandle screening" sentence ending the opening paragraph
+  disclaimer?: string          // optional small print at the bottom (none by default)
   closing?: string
 }
 
 const BRAND = '#2a5680'
 const NAVY = '#1e3f5f'
 const INK = '#12283f'
-const DEFAULT_DISCLAIMER = 'These are regular screenings at our partner theaters — not Footcandle Film Society events — so standard theater admission applies.'
+// Always part of the opening paragraph: these aren't Footcandle events, and
+// membership doesn't get anyone in free.
+const DEFAULT_REMINDER = 'Just a reminder: these are not official Footcandle Film Society screenings — they’re movies playing at our local theaters that we want to bring to your attention, so your Footcandle membership does not provide free tickets to any of them.'
 
 const day = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })
 const meta = (f: AreaFilm) => [f.rating, f.runtime, f.genre].filter(Boolean).join(' · ')
@@ -84,19 +87,20 @@ export function renderAreaScreenings(e: AreaEdition): { subject: string; html: s
   const heading = e.heading || 'Around Town at the Movies'
   const sub = e.subheading || 'Screenings we think you’ll love at theaters around the area'
   const intro = e.intro || 'Here are a few films playing at our local theaters that we think Footcandle members will enjoy.'
-  const disclaimer = e.disclaimer ?? DEFAULT_DISCLAIMER
+  const reminder = e.reminder ?? DEFAULT_REMINDER
+  const disclaimer = e.disclaimer || ''
   const closing = e.closing || 'See you at the movies! Questions? Email us anytime at info@footcandle.org.'
   const html =
     `<div style="text-align:center;color:${BRAND};font-size:22px;font-weight:bold;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:6px;">${escapeHtml(heading)}</div>` +
     `<p style="margin:0 0 22px;text-align:center;color:#6b7280;font-size:15px;">${escapeHtml(sub)}</p>` +
     `<p style="margin:0 0 16px;">Hi {{first_name}},</p>` +
-    `<p style="margin:0 0 24px;">${escapeHtml(intro)}</p>` +
+    `<p style="margin:0 0 24px;">${escapeHtml(intro)}${reminder ? ` <strong>${escapeHtml(reminder)}</strong>` : ''}</p>` +
     e.films.map(filmHtml).join('') +
     (disclaimer ? `<p style="margin:0 0 18px;font-size:13px;color:#6b7280;text-align:center;font-style:italic;">${escapeHtml(disclaimer)}</p>` : '') +
     `<p style="margin:0;text-align:center;font-size:14px;color:#6b7280;">${escapeHtml(closing).replace('info@footcandle.org', `<a href="mailto:info@footcandle.org" style="color:${BRAND};">info@footcandle.org</a>`)}</p>`
 
   const text = [
-    `${heading.toUpperCase()} — ${sub}`, '', 'Hi {{first_name}},', '', intro, '',
+    `${heading.toUpperCase()} — ${sub}`, '', 'Hi {{first_name}},', '', reminder ? `${intro} ${reminder}` : intro, '',
     ...e.films.flatMap((f) => [
       `${f.title.toUpperCase()} — ${f.theater}, ${f.city}${f.tag ? ` (${f.tag})` : ''}`,
       ...(meta(f) ? [meta(f)] : []), '', f.synopsis, '', `SHOWTIMES at the ${f.theater}, ${f.city}:`,
